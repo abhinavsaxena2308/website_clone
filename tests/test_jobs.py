@@ -41,15 +41,24 @@ class CloneCase(unittest.TestCase):
 
 
 class RenderMode(unittest.TestCase):
-    def test_empty_shells_need_rendering_and_real_pages_do_not(self):
+    def test_any_page_that_runs_a_script_needs_the_browser(self):
         self.assertTrue(cloner.needs_rendering(SHELL))
         self.assertTrue(cloner.needs_rendering('<body><noscript>Please enable JavaScript</noscript><script>x()</script></body>'))
-        self.assertFalse(cloner.needs_rendering(STATIC + "<script>analytics()</script>"))
+        # a page with plenty of text can still have empty containers that a script fills in afterwards
+        self.assertTrue(cloner.needs_rendering(STATIC + "<script>analytics()</script>"))
+        self.assertTrue(cloner.needs_rendering('<head><script src="/app.js" defer></script></head><body>' + "text " * 200 + "</body>"))
+        self.assertTrue(cloner.needs_rendering('<script type="module">import "/x.js"</script>'))
+
+    def test_pages_without_scripts_and_pages_with_only_data_do_not(self):
+        self.assertFalse(cloner.needs_rendering(STATIC))
         self.assertFalse(cloner.needs_rendering("<html><body><p>tiny page, no scripts</p></body></html>"))
+        self.assertFalse(cloner.needs_rendering('<script type="application/ld+json">{"@type":"Thing"}</script><p>x</p>'))
+        self.assertFalse(cloner.needs_rendering('<script type="importmap">{}</script><script type="application/json">{}</script>'))
+        self.assertFalse(cloner.needs_rendering("<p>mentions &lt;script&gt; in text</p>"))
 
     def test_normalize_render(self):
-        self.assertEqual([cloner.normalize_render(v) for v in (None, "", "AUTO", True, False, "never")],
-                         ["auto", "auto", "auto", "always", "never", "never"])
+        self.assertEqual([cloner.normalize_render(v) for v in (None, "", "AUTO", True, False, "never", "Always")],
+                         ["always", "always", "auto", "always", "never", "never", "always"])   # exact (browser) is the default
         with self.assertRaises(ValueError):
             cloner.normalize_render("sometimes")
 
@@ -221,7 +230,7 @@ class Bookkeeping(CloneCase):
 
 class PayloadCancel(unittest.TestCase):
     def job(self):
-        return cloner.PayloadJob("a.com", "sqlite", "file:./p.db", True, True, True, 3000, root=tempfile.gettempdir(), owner="o")
+        return cloner.PayloadJob("a.com", "postgres", "postgres://u:p@h/db", True, True, True, 3000, root=tempfile.gettempdir(), owner="o")
 
     def test_cancel_kills_the_running_command_and_is_not_reported_as_an_error(self):
         j = self.job()
@@ -332,7 +341,7 @@ class Api(ServerCase):
             self.assertEqual(status, 200)
             self.assertEqual(cloner.JOBS[body["id"]].render, "never")
             status, body = a.json("POST", "/clone", {"url": "http://b.test"})
-            self.assertEqual(cloner.JOBS[body["id"]].render, "auto")      # the default
+            self.assertEqual(cloner.JOBS[body["id"]].render, "always")    # the default is the most faithful mode
         self.assertEqual(a.json("POST", "/clone", {"url": "http://c.test", "render": "sometimes"})[0], 400)
 
     def test_sites_list_includes_the_source_url_and_clone_time(self):

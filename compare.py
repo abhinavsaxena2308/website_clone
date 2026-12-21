@@ -28,6 +28,26 @@ class BrowserUnavailable(RuntimeError):
     pass
 
 
+def launch_browser(pw, chrome_path=None):
+    """Start Chromium and return it. With CLONER_CHROME_PATH set, only that browser is tried. Otherwise: the
+    Chromium Playwright downloads, then Google Chrome, then Microsoft Edge installed on this computer, so a
+    machine without the Playwright download still works as long as it has Chrome or Edge."""
+    if chrome_path:
+        attempts = [("the browser at CLONER_CHROME_PATH", {"executable_path": chrome_path})]
+    else:
+        attempts = [("Playwright's Chromium", {}), ("Google Chrome", {"channel": "chrome"}),
+                    ("Microsoft Edge", {"channel": "msedge"})]
+    errors = []
+    for label, options in attempts:
+        try:
+            return pw.chromium.launch(**options)
+        except Exception as e:
+            errors.append(f"{label}: {str(e).splitlines()[0][:120]}")
+    raise BrowserUnavailable(
+        "The headless browser could not start. Install Chrome or Edge, run 'playwright install chromium', or set "
+        "CLONER_CHROME_PATH to a browser. Tried: " + "; ".join(errors))
+
+
 def cookie_objects(cookie, url):
     """'a=1; b=2' -> Playwright cookie dicts scoped to the site's origin (so they are not sent elsewhere)."""
     p = urlparse(url)
@@ -72,11 +92,7 @@ def capture_pair(jobs, width, *, ua, chrome_path=None, max_height=12000, timeout
         raise BrowserUnavailable("Comparing needs the headless browser. Install Playwright (see the README).")
     sizes = []
     with sync_playwright() as pw:
-        try:
-            browser = pw.chromium.launch(**({"executable_path": chrome_path} if chrome_path else {}))
-        except Exception as e:
-            raise BrowserUnavailable(f"The headless browser could not start. Run 'playwright install chromium' "
-                                     f"or set CLONER_CHROME_PATH. ({str(e).splitlines()[0][:160]})")
+        browser = launch_browser(pw, chrome_path)
         try:
             for index, job in enumerate(jobs):
                 target = "original" if index == 0 else "clone"

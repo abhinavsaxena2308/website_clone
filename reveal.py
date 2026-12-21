@@ -35,7 +35,7 @@ SCAN_JS = r"""async (maxMarks) => {
   let seen = 0;
   for (const el of document.body.querySelectorAll('*')) {
     if (++seen > 8000 || cands.length > 3000) break;
-    if (SKIP.has(el.tagName) || (el.closest('svg') && el.tagName.toLowerCase() !== 'svg')) continue;
+    if (SKIP.has(el.tagName) || (el.closest('svg') && el.tagName.toLowerCase() !== 'svg') || el.closest('[data-cm-carousel]')) continue   // sliders are replayed by carousel.py;
     const st = read(el);
     if (st.cs.display === 'none') continue;
     const r = el.getBoundingClientRect();
@@ -116,7 +116,12 @@ BODY_JS = ("<script id=\"cm-reveal-body\">(function(){var d=document,els=d.query
            "if(!e.isIntersecting)t.style.setProperty('transition','none','important');"
            "requestAnimationFrame(function(){requestAnimationFrame(function(){t.classList.add('cm-in')})})}})},"
            "{rootMargin:'0px 0px -6% 0px',threshold:0.01});"
-           "[].forEach.call(els,function(el){io.observe(el)})})();</script>")
+           "[].forEach.call(els,function(el){io.observe(el)});"
+           # Elements in the last screenful can never get past the bottom margin (the page cannot scroll further),
+           # and a page that fits on one screen cannot scroll at all: once the bottom is reached, show the rest.
+           "function flush(){if((window.innerHeight||0)+(window.pageYOffset||0)<d.documentElement.scrollHeight-4)return;"
+           "[].forEach.call(els,function(el){if(!el.classList.contains('cm-in')){io.unobserve(el);el.classList.add('cm-in')}})}"
+           "window.addEventListener('scroll',flush,{passive:true});window.addEventListener('resize',flush);flush()})();</script>")
 
 
 def inject(html):

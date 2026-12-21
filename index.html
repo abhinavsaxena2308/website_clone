@@ -314,13 +314,13 @@
   <fieldset class="optgroup"><legend>Basics</legend>
     <div class="optrow">
       <div class="field" id="pageLimit"><label for="max">Maximum pages</label><input id="max" type="number" value="20" min="1" max="1000" step="1"></div>
-      <div class="field"><label for="render">JavaScript</label>
-        <select id="render"><option value="auto">Auto</option><option value="always">Always</option><option value="never">Never</option></select></div>
+      <div class="field"><label for="render">How to copy</label>
+        <select id="render"><option value="always">Exact (browser)</option><option value="auto">Auto</option><option value="never">Fast (no browser)</option></select></div>
     </div>
-    <p class="hint">Auto starts the headless browser only when a site draws its pages with JavaScript. Never is fastest. Always is slowest but most faithful.</p>
-    <label class="toggle" title="Copies fade-in and slide-in effects that play as you scroll, so nothing stays invisible in the clone"><input type="checkbox" id="oAnim" checked><span>Rebuild scroll animations</span></label>
+    <p class="hint">Exact opens every page in a headless browser and waits until it is fully built, so text that scripts fill in later is not missed. It is the slowest and the most faithful. Auto only uses the browser for pages that run scripts. Fast never does, and can miss anything a script adds.</p>
+    <label class="toggle" title="Copies the fade-in and slide-in effects that play as you scroll, and makes sliders work again (dots, arrows and automatic advance), so nothing stays invisible or frozen in the clone"><input type="checkbox" id="oAnim" checked><span>Copy animations and sliders</span></label>
     <label class="toggle" title="Keep the page's own scripts so menus and tabs keep working offline. Some sites may redraw or break."><input type="checkbox" id="keep"><span>Keep scripts</span></label>
-    <p class="hint">Keeping scripts makes menus and tabs work offline but some sites redraw or break, and it turns off the scroll animation rebuild.</p>
+    <p class="hint">Keeping scripts makes menus and tabs work offline but some sites redraw or break, and it turns off the copying of animations and sliders (the page runs its own).</p>
   </fieldset>
 
   <fieldset class="optgroup"><legend>Politeness</legend>
@@ -462,18 +462,16 @@
               <button class="btn" id="pGo" type="button">Build &amp; Launch CMS</button>
             </div>
           </div>
-          <p class="hint" id="cmsHint" hidden>On this server Cloner only generates the CMS project. Download the CMS ZIP and run it on your own computer with <code>npm install</code> and <code>npm run dev</code>.</p>
+          <p class="hint" id="cmsHint" hidden>On this server Cloner only generates the CMS project. Download the CMS ZIP and unzip it on your own computer, then run <code>node setup.mjs</code>. It asks for your PostgreSQL details, creates the tables, loads the content and starts the CMS. You need Node.js 22 or newer and a PostgreSQL server.</p>
           <div class="meta" id="pProj"></div>
           <details class="adv" id="adv">
             <summary>Database &amp; build settings</summary>
             <div class="advbody">
               <div class="two">
-                <div class="field"><label for="pDb">Database</label>
-                  <select id="pDb"><option value="sqlite">SQLite (no setup)</option><option value="postgres">PostgreSQL</option><option value="mongodb">MongoDB</option></select></div>
                 <div class="field"><label for="pPort">Dev server port</label><input id="pPort" type="number" value="3000" min="1024" max="65535"></div>
               </div>
-              <div class="field" id="pUrlField" hidden>
-                <label for="pUrl">Connection string</label>
+              <div class="field" id="pUrlField">
+                <label for="pUrl">PostgreSQL connection URL</label>
                 <div class="input-btn"><input id="pUrl" type="password" autocomplete="off" spellcheck="false"><button class="btn quiet sm" id="pShow" type="button" aria-pressed="false">Show</button></div>
                 <p class="hint" id="pHint"></p>
               </div>
@@ -831,13 +829,14 @@ $('stopClone').onclick = async () => {
 
 /* ---------- Site library ---------- */
 /* ---------- Server settings ---------- */
-let cfg = { shared: false, cms_dev: true };
+let cfg = { shared: false, cms_dev: false };
 async function loadConfig() {
   try { cfg = Object.assign(cfg, await api('/config')); } catch (e) { /* an older server: keep the defaults */ }
   $('libNote').hidden = !cfg.shared;
   $('libNote').textContent = 'Shared library: everyone who opens this server sees, downloads and manages these sites.';
   for (const id of ['pInstall', 'pSeed', 'pStart']) $(id).closest('label').hidden = !cfg.cms_dev;
   $('cmsHint').hidden = cfg.cms_dev;
+  setCmsFields();
   // others add sites too: pick them up without a reload
   if (cfg.shared) setInterval(() => { if (!document.hidden) loadSites(); }, 15000);
 }
@@ -995,18 +994,12 @@ $('delSite').onclick = async () => {
 };
 
 /* ---------- CMS ---------- */
-const DB_INFO = {
-  postgres: ['postgres://postgres:PASSWORD@localhost:5432/my_site_cms',
-             'Format: postgres://USER:PASSWORD@HOST:5432/DATABASE. Create the database first, in pgAdmin or psql.'],
-  mongodb: ['mongodb://127.0.0.1:27017/my_site_cms',
-            'Use mongodb://127.0.0.1:27017/NAME for a local server, or a mongodb+srv:// string from Atlas.'],
-};
-function onDbChange() {
-  const info = DB_INFO[$('pDb').value];
-  $('pUrlField').hidden = !info;
-  if (info) { $('pUrl').placeholder = info[0]; $('pHint').textContent = info[1]; }
+const PG_PLACEHOLDER = 'postgres://postgres:PASSWORD@localhost:5432/my_site_cms';
+const PG_HINT = 'Format: postgres://USER:PASSWORD@HOST:5432/DATABASE. Create the database first (pgAdmin or psql). Write special characters in the password as %-codes: @ is %40, # is %23, / is %2F.';
+function setCmsFields() {   // the CMS settings only apply when this server runs the CMS itself
+  $('pUrl').placeholder = PG_PLACEHOLDER; $('pHint').textContent = PG_HINT;
+  $('adv').hidden = !cfg.cms_dev;
 }
-$('pDb').onchange = onDbChange;
 $('pShow').onclick = () => {
   const show = $('pUrl').type === 'password';
   $('pUrl').type = show ? 'text' : 'password';
@@ -1061,20 +1054,18 @@ function watchBuild(id, job, start) {
 }
 
 $('pGo').onclick = async () => {
-  const site = selected, db = $('pDb').value, port = Number($('pPort').value);
+  const site = selected, db = 'postgres', port = Number($('pPort').value);
   if (!site) return pSet('Select a site first', 'err');
   const needs = msg => { $('adv').open = true; pSet(msg, 'err'); toast(msg, 'err'); };
-  if (!Number.isInteger(port) || port < 1024 || port > 65535) { needs('Port must be a whole number from 1024 to 65535'); return $('pPort').focus(); }
-  if (db !== 'sqlite' && !$('pUrl').value.trim()) {
-    needs('Enter a connection string for ' + (db === 'postgres' ? 'PostgreSQL' : 'MongoDB')); return $('pUrl').focus();
-  }
+  if (cfg.cms_dev && (!Number.isInteger(port) || port < 1024 || port > 65535)) { needs('Port must be a whole number from 1024 to 65535'); return $('pPort').focus(); }
+  if (cfg.cms_dev && !$('pUrl').value.trim()) { needs('Enter the PostgreSQL connection URL'); return $('pUrl').focus(); }
   if (build) build.stop();
   $('pOut').replaceChildren(); $('pProj').textContent = '';
   const start = Date.now();
   const job = build = { site, id: null, stop: () => {}, running: true, text: 'Starting…' };
   pSet(`${site}: starting…`, 'run'); renderWork();
   try {
-    const d = await post('/payload', { site, db, db_url: $('pUrl').value.trim(), port,
+    const d = await post('/payload', { site, db, db_url: cfg.cms_dev ? $('pUrl').value.trim() : '', port,
       install: cfg.cms_dev && $('pInstall').checked, seed: cfg.cms_dev && $('pSeed').checked, start: cfg.cms_dev && $('pStart').checked });
     watchBuild(d.id, job, start);
   } catch (e) { job.running = false; pSet(`${site}: could not start: ${e.message}`, 'err'); toast('Could not start: ' + e.message, 'err'); renderWork(); }
@@ -1132,7 +1123,7 @@ document.addEventListener('mousedown', e => {   // a click anywhere else puts th
 });
 // what the closed popover is currently set to, shown next to the Options button
 function updateOptSummary() {
-  const bits = [`${$('max').value || '?'} pages`, `JS ${$('render').value}`];
+  const bits = [`${$('max').value || '?'} pages`, { always: 'exact', auto: 'auto', never: 'fast' }[$('render').value] || $('render').value];
   const w = Number($('oWorkers').value); if (w) bits.push(`${w} at once`);
   if ($('oCookie').value.trim() || $('oHeaders').value.trim()) bits.push('login set');
   if (!$('oRobots').checked) bits.push('robots.txt off');
@@ -1152,7 +1143,7 @@ function loadOptions() {
     if (typeof o.robots === 'boolean') $('oRobots').checked = o.robots;
     if (typeof o.anim === 'boolean') $('oAnim').checked = o.anim;
     if (Number.isInteger(o.max) && o.max >= 1) $('max').value = o.max;
-    if (['auto', 'always', 'never'].includes(o.render)) $('render').value = o.render;
+    if (o.v === 2 && ['auto', 'always', 'never'].includes(o.render)) $('render').value = o.render;   // older saves chose from a different default
     if (typeof o.keep === 'boolean') $('keep').checked = o.keep;
     if (typeof o.ua === 'string') $('oUa').value = o.ua;
   } catch (e) { /* ignore a damaged value */ }
@@ -1161,7 +1152,7 @@ function saveOptions() {
   try {
     localStorage.setItem(OPT_KEY, JSON.stringify({ workers: Number($('oWorkers').value), delay: Number($('oDelay').value),
       robots: $('oRobots').checked, anim: $('oAnim').checked, ua: $('oUa').value,
-      max: Number($('max').value), render: $('render').value, keep: $('keep').checked }));
+      max: Number($('max').value), render: $('render').value, keep: $('keep').checked, v: 2 }));
   } catch (e) { /* storage blocked */ }
 }
 for (const id of ['oWorkers', 'oDelay', 'oRobots', 'oAnim', 'oUa', 'max', 'render', 'keep']) $(id).addEventListener('change', saveOptions);
@@ -1187,7 +1178,8 @@ $('refresh').onclick = () => {
   const o = s.options || {};
   $('url').value = s.url;
   if (o.max_pages) $('max').value = o.max_pages;
-  $('render').value = o.render || 'auto'; $('keep').checked = !!o.keep_scripts;
+  // an old copy made in Auto mode may have missed content a script fills in later: refresh it in Exact mode
+  $('render').value = o.render === 'never' ? 'never' : 'always'; $('keep').checked = !!o.keep_scripts;
   if (o.page_workers) $('oWorkers').value = o.page_workers;
   if (Number.isInteger(o.delay_ms)) $('oDelay').value = o.delay_ms;
   $('oRobots').checked = o.respect_robots !== false; $('oAnim').checked = o.animations !== false; $('oUa').value = o.user_agent || '';
@@ -1385,7 +1377,7 @@ $('cmpGo').onclick = async () => {
 loadOptions(); updateOptSummary();
 try { setDrawerHeight(parseInt(localStorage.getItem(DRAWER_KEY), 10) || 180, false); } catch (e) { setDrawerHeight(180, false); }
 try { showProjectTab(localStorage.getItem(PTAB_KEY) || 'preview'); } catch (e) { showProjectTab('preview'); }
-setLogTab('clone'); onDbChange(); renderWork(); loadConfig().then(() => loadSites(null, true)).then(resumeJobs);
+setLogTab('clone'); setCmsFields(); renderWork(); loadConfig().then(() => loadSites(null, true)).then(resumeJobs);
 </script>
 </body>
 </html>

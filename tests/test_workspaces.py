@@ -196,7 +196,9 @@ class ZipExport(ServerCase):
         zf, r = self.names(a, "/download/a.com-cms.zip")
         self.assertEqual(sorted(zf.namelist()), [".env.example", "package.json", "public/assets/a.png", "src/app.ts"])
         example = zf.read(".env.example").decode()
-        self.assertEqual(example, "DATABASE_URL=\nPAYLOAD_SECRET=\n")
+        self.assertEqual(example, cloner.ENV_EXAMPLE)
+        self.assertIn("\nDATABASE_URL=\n", example)
+        self.assertIn("\nPAYLOAD_SECRET=\n", example)
         self.assertNotIn("hunter2", example + "".join(zf.read(n).decode("latin-1") for n in zf.namelist()))
         self.assertIn('filename="a.com-cms.zip"', r.getheader("Content-Disposition"))
 
@@ -316,9 +318,9 @@ class Storage(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             for bad in ("../x", "..", "a/b", ""):
                 with self.assertRaises(RuntimeError):
-                    payload_gen.generate_project(bad, "sqlite", "file:./p.db", lambda *_: None, root=tmp)
+                    payload_gen.generate_project(bad, "postgres", "postgres://u:p@h/db", lambda *_: None, root=tmp)
             with self.assertRaises(RuntimeError) as ctx:   # a valid name, but no clone in this root
-                payload_gen.generate_project("a.com", "sqlite", "file:./p.db", lambda *_: None, root=tmp)
+                payload_gen.generate_project("a.com", "postgres", "postgres://u:p@h/db", lambda *_: None, root=tmp)
             self.assertIn("index.html", str(ctx.exception))
 
 

@@ -106,8 +106,9 @@ class CloneIntegration(CrawlCase):
         c.page.url = "https://example.com/"
         c._tls.responses = []
         c._ensure_browser = mock.Mock(return_value=True)
+        c.carousels = False                           # sliders have their own tests
         c._browser_page_once("https://example.com/")
-        c.page.evaluate.assert_called_once_with(reveal.SCAN_JS, 400)
+        c.page.evaluate.assert_any_call(reveal.SCAN_JS, 400)
         self.assertEqual(c.report_counts["scroll_animations"], 7)
         self.assertTrue(c._options()["animations"])
 

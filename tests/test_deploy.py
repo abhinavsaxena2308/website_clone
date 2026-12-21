@@ -83,7 +83,7 @@ class SharedLibrary(ServerCase):
 class NotShared(ServerCase):
     def test_config_and_busy_flag_in_the_normal_mode(self):
         a = self.client()
-        self.assertEqual(a.json("GET", "/config")[1], {"shared": False, "cms_dev": True, "max_clones": 4, "max_builds": 2})
+        self.assertEqual(a.json("GET", "/config")[1], {"shared": False, "cms_dev": False, "max_clones": 4, "max_builds": 2})
         self.make_site(a.folder, "a.com")
         self.assertIsNone(a.json("GET", "/sites")[1]["sites"][0]["busy"])
 
@@ -177,7 +177,7 @@ class Limits(ServerCase):
         a = self.client()
         for name in ("a.com", "b.com", "c.com"):
             self.make_site(a.folder, name)
-        build = lambda site, **kw: a.json("POST", "/payload", {"site": site, **kw})
+        build = lambda site, **kw: a.json("POST", "/payload", {"site": site, "db_url": "postgres://u:p@localhost/db", **kw})
         with mock.patch.object(cloner, "run_payload_job"), mock.patch.object(cloner, "MAX_BUILDS", 2):
             self.assertEqual(build("a.com")[0], 200)
             self.assertEqual(build("b.com")[0], 200)
@@ -188,6 +188,7 @@ class Limits(ServerCase):
         alive = mock.Mock()
         alive.poll.return_value = None
         with mock.patch.object(cloner, "run_payload_job"), mock.patch.object(cloner, "MAX_DEV_SERVERS", 1), \
+                mock.patch.object(cloner, "CMS_DEV", True), \
                 mock.patch.dict(cloner.DEV_SERVERS, {("someone", "x.com"): (alive, 3001)}, clear=True):
             status, body = build("a.com", start=True)
             self.assertEqual(status, 429)
@@ -198,6 +199,7 @@ class Limits(ServerCase):
             cloner.DEV_SERVERS[(a.folder, "b.com")] = (own, 3002)       # restarting your own server does not count twice
         cloner.JOBS.clear()
         with mock.patch.object(cloner, "run_payload_job"), mock.patch.object(cloner, "MAX_DEV_SERVERS", 2), \
+                mock.patch.object(cloner, "CMS_DEV", True), \
                 mock.patch.dict(cloner.DEV_SERVERS, {("someone", "x.com"): (alive, 3001), (a.folder, "b.com"): (own, 3002)}, clear=True):
             self.assertEqual(build("b.com", start=True)[0], 200)
 
@@ -211,11 +213,21 @@ class ServerWithoutCmsDevServers(ServerCase):
         job = cloner.JOBS[body["id"]]
         self.assertEqual((status, job.install, job.seed, job.start), (200, False, False, False))
 
-    def test_by_default_the_options_are_honoured(self):
+    def test_by_default_nothing_runs_on_the_server(self):
+        self.assertFalse(cloner.CMS_DEV)
         a = self.client()
         self.make_site(a.folder, "a.com")
         with mock.patch.object(cloner, "run_payload_job"):
-            _s, body = a.json("POST", "/payload", {"site": "a.com", "install": True, "seed": False, "start": True})
+            _s, body = a.json("POST", "/payload", {"site": "a.com", "install": True, "seed": True, "start": True})
+        job = cloner.JOBS[body["id"]]
+        self.assertEqual((job.install, job.seed, job.start), (False, False, False))
+
+    def test_with_the_setting_turned_on_the_options_are_honoured(self):
+        a = self.client()
+        self.make_site(a.folder, "a.com")
+        with mock.patch.object(cloner, "run_payload_job"), mock.patch.object(cloner, "CMS_DEV", True):
+            _s, body = a.json("POST", "/payload", {"site": "a.com", "db_url": "postgres://u:p@localhost/db",
+                                                   "install": True, "seed": False, "start": True})
         job = cloner.JOBS[body["id"]]
         self.assertEqual((job.install, job.seed, job.start), (True, False, True))
 

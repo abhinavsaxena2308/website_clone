@@ -43,7 +43,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote, urldefrag, urljoin, urlparse, urlsplit, urlunparse, urlunsplit
 
 import payload_gen
-from compare import BLOCKED_HOSTS, SCROLL_JS, BrowserUnavailable, capture_pair, cookie_objects
+from compare import BLOCKED_HOSTS, SCROLL_JS, BrowserUnavailable, capture_pair, cookie_objects, launch_browser
+import carousel
+import fidelity
 import reveal
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -72,8 +74,9 @@ ANY_HOST = "*" in ALLOWED_HOSTS
 # CLONER_SHARED=1: everyone who opens the server sees and manages the same sites (no per-browser workspaces).
 SHARED = os.environ.get("CLONER_SHARED") == "1"
 SHARED_FOLDER = hashlib.sha256(b"cloner-shared-workspace").hexdigest()[:32]
-# CLONER_CMS_DEV=0: "Build CMS" only generates the project to download. No npm and no dev servers run on the server.
-CMS_DEV = os.environ.get("CLONER_CMS_DEV", "1") != "0"
+# By default "Build CMS" only generates the project to download (CMS ZIP): no npm, no database and no dev servers on
+# the server. CLONER_CMS_DEV=1 lets the server install, seed and run the CMS itself (it then needs a PostgreSQL URL).
+CMS_DEV = os.environ.get("CLONER_CMS_DEV", "0").strip().lower() in ("1", "true", "yes", "on")
 MAX_CLONES = _int_env("CLONER_MAX_CLONES", 4)          # clones running at once on the whole server (0 = no limit)
 MAX_BUILDS = _int_env("CLONER_MAX_BUILDS", 2)          # CMS builds running at once
 MAX_PER_USER = _int_env("CLONER_MAX_PER_USER", 2)      # clones one browser may run at once (not used in shared mode)
@@ -620,6 +623,7 @@ class TagScanner(HTMLParser):
         self.script_spans = []  # (start, end) of whole <script>...</script>
         self.style_spans = []   # (start, end) of <style> contents
         self._script = None
+        self._script_keep = False
         self._style = None
 
     def _off(self):
@@ -645,13 +649,16 @@ class TagScanner(HTMLParser):
         self.tags.append({"tag": tag, "start": start, "end": end, "attrs": values, "spans": spans})
         if tag == "script":
             self._script = start
+            # data written by Cloner itself (carousel states) is not a page script and must survive
+            self._script_keep = (dict(attrs).get("id") or "").startswith("cm-")
         elif tag == "style":
             self._style = end
 
     def handle_endtag(self, tag):
         off = self._off()
         if tag == "script" and self._script is not None:
-            self.script_spans.append((self._script, (self.src.find(">", off) + 1) or len(self.src)))
+            if not self._script_keep:
+                self.script_spans.append((self._script, (self.src.find(">", off) + 1) or len(self.src)))
             self._script = None
         elif tag == "style" and self._style is not None:
             if off >= self._style:
@@ -660,7 +667,7 @@ class TagScanner(HTMLParser):
 
     def finish(self):
         self.close()
-        if self._script is not None:
+        if self._script is not None and not self._script_keep:
             self.script_spans.append((self._script, len(self.src)))
         if self._style is not None:
             self.style_spans.append((self._style, len(self.src)))
@@ -749,24 +756,32 @@ class Cancelled(Exception):
 
 
 def normalize_render(value):
-    """'auto' (default), 'always' or 'never'. Booleans from older callers mean always/never."""
+    """'always' (default: every page goes through the browser, the most faithful), 'auto' or 'never'.
+    Booleans from older callers mean always/never."""
     if value is True:
         return "always"
     if value is False:
         return "never"
-    value = "auto" if value in (None, "") else str(value).lower()
+    value = "always" if value in (None, "") else str(value).lower()
     if value not in RENDER_MODES:
         raise ValueError("JavaScript rendering must be auto, always or never")
     return value
 
 
+_DATA_SCRIPT_TYPES = ("application/ld+json", "application/json", "importmap", "speculationrules", "text/template", "text/x-template")
+
+
 def needs_rendering(html):
-    """True when a server-sent page looks like an empty shell that JavaScript fills in."""
-    m = re.search(r"<body\b[^>]*>(.*)</body\s*>", html, re.S | re.I)
-    body = m.group(1) if m else html
-    visible = re.sub(r"<(script|style|noscript|template|svg)\b.*?</\1\s*>|<!--.*?-->", "", body, flags=re.S | re.I)
-    text = re.sub(r"\s+", " ", htmlmod.unescape(re.sub(r"<[^>]+>", " ", visible))).strip()
-    return re.search(r"<script\b", body, re.I) is not None and len(text) < 200
+    """True when a server-sent page runs scripts of its own, so what a browser shows may differ from the HTML.
+    Only a page with no script at all is safe to save as it was sent. (A page can look complete in the HTML
+    and still have empty containers that a script fills in later, so how much text it has says nothing.)"""
+    for m in re.finditer(r"<script\b([^>]*)>", html, re.I):
+        attrs = m.group(1)
+        t = re.search(r"""type\s*=\s*["']?([^\s"'>]+)""", attrs, re.I)
+        if t and t.group(1).lower() in _DATA_SCRIPT_TYPES:
+            continue
+        return True
+    return False
 
 
 def utc_now():
@@ -803,11 +818,15 @@ def _clamp(value, default, lo, hi):
 
 
 class Cloner:
-    def __init__(self, start_url, max_pages=20, render="auto", keep_scripts=False, root=None, owner=None, *,
+    def __init__(self, start_url, max_pages=20, render="always", keep_scripts=False, root=None, owner=None, *,
                  page_workers=None, asset_workers=None, delay_ms=None, respect_robots=True,
-                 user_agent=None, headers=None, cookie=None, refresh=False, animations=True):
+                 user_agent=None, headers=None, cookie=None, refresh=False, animations=True, carousels=None):
         self.render = normalize_render(render)
         self.animations = bool(animations) and not keep_scripts   # with the page's own scripts kept, its own animations run
+        self.carousels = (self.animations if carousels is None else bool(carousels)) and not keep_scripts
+        self._carousel_cache = {}                 # slider signature -> autoplay interval, so each kind is timed once
+        self.settle_ms = _int_env("CLONER_SETTLE_MS", 15000)
+        self.carousel_probe_s = _int_env("CLONER_CAROUSEL_PROBE_S", 20)
         self.owner = owner
         self.keep_scripts = keep_scripts
         self.refresh = refresh
@@ -1134,7 +1153,7 @@ class Cloner:
             pw = sync_playwright().start()
             self._tls.pw = pw
             exe = os.environ.get("CLONER_CHROME_PATH") or None   # use an installed Chrome instead of downloading one
-            browser = pw.chromium.launch(**({"executable_path": exe} if exe else {}))
+            browser = launch_browser(pw, exe)
             self._tls.browser = browser
             ctx = browser.new_context(user_agent=self.http.ua, viewport={"width": 1366, "height": 900})
             if self.http.cookie:
@@ -1212,31 +1231,48 @@ class Cloner:
                 raise
             return self._browser_page_once(url)
 
+    def _idle(self, ms):
+        """Wait for the network to go quiet. Pages that poll forever never do, which is fine: the wait just ends."""
+        try:
+            self.page.wait_for_load_state("networkidle", timeout=ms)
+        except Exception as e:
+            if type(e).__name__ != "TimeoutError" and "Timeout" not in str(e):
+                raise
+
+    def _settle(self, max_ms, why, min_ms=2500):
+        info = fidelity.settle(self.page, max_ms, min_ms=min_ms)
+        if info and info.get("limit"):
+            self.log.append(f"note: {why} never stopped changing; saved after {info['waited'] / 1000:.0f}s")
+        return info
+
     def _browser_page_once(self, url):
         responses = self._tls.responses
         responses.clear()
         try:
-            self.page.goto(url, wait_until="load", timeout=30000)
-            try:
-                self.page.wait_for_load_state("networkidle", timeout=3000)
-            except Exception as e:
-                if type(e).__name__ != "TimeoutError" and "Timeout" not in str(e):
-                    raise
-                # busy pages (polling, chat) never go idle; 3 seconds after load is enough for the content
+            self.page.goto(url, wait_until="load", timeout=45000)
         except Exception as e:
             if type(e).__name__ != "TimeoutError" and "Timeout" not in str(e):
                 raise
-            self.log.append(f"note: {url} took over 30s to load; saving what has loaded")
+            self.log.append(f"note: {url} took over 45s to load; saving what has loaded")
+        self._idle(10000)
+        # exactness over speed: wait until the page is really built (fonts, images, scripts that fill in text)
+        self._settle(self.settle_ms, url)
+        if self.carousels:
+            n = carousel.capture(self.page, self.log.append, self._check_cancel, self._carousel_cache, self.carousel_probe_s)
+            if n:
+                with self._lock:
+                    self.report_counts["carousels"] = self.report_counts.get("carousels", 0) + n
         if self.animations:
             # scroll through the page, which also loads lazy images, and tag the scroll-reveal elements on the way
             found = self.page.evaluate(reveal.SCAN_JS, 400)
-            self.page.wait_for_timeout(200)
             if found and found.get("marked"):
                 self._note_animations(found["marked"])
         else:
-            # scroll so lazy-loaded images load, but only when there is something below the fold
-            scrolled = self.page.evaluate(SCROLL_JS)
-            self.page.wait_for_timeout(300 if scrolled else 100)
+            self.page.evaluate(SCROLL_JS)   # still scroll, so lazy-loaded images load
+        self._idle(8000)
+        self._settle(min(self.settle_ms, 8000), url, min_ms=1200)   # scrolling may have revealed more content
+        if self.carousels:
+            carousel.restore(self.page)                # the page's own autoplay may have moved a slider meanwhile
         # keep every file the real browser downloaded (exact URLs, with cookies) for reuse
         for r in list(responses):
             try:
@@ -1299,14 +1335,14 @@ class Cloner:
                     self.log.append("note: this site animates on scroll, but there is no browser, so the animations are not copied")
                     return got
                 self.use_browser = False
-                self.log.append("note: pages arrive ready-made from the server, so the headless browser is not needed")
+                self.log.append("note: this page runs no scripts, so its HTML is saved as the server sent it")
                 return got
             if self._ensure_browser():
                 self.use_browser = True
-                self.log.append("note: this site draws its pages with JavaScript, rendering with the headless browser")
+                self.log.append("note: this page runs scripts, so it is rendered with the headless browser")
                 return self._browser_page(url)
             self.use_browser = False
-            self.log.append("note: this site needs JavaScript to draw its pages, but there is no browser; saving the HTML as served")
+            self.log.append("note: this site runs scripts that change the page, but there is no browser, so the copy may be incomplete")
             return got
         if self.use_browser and self._ensure_browser():
             return self._browser_page(url)
@@ -1316,7 +1352,7 @@ class Cloner:
     def _options(self):
         return {"render": self.render, "max_pages": self.max_pages, "keep_scripts": self.keep_scripts,
                 "respect_robots": self.respect_robots, "delay_ms": self.delay_ms, "page_workers": self.page_workers,
-                "animations": self.animations,
+                "animations": self.animations, "carousels": self.carousels,
                 "user_agent": self.http.ua if self.http.ua != UA else None}
 
     def _write_meta(self, status):
@@ -1643,6 +1679,8 @@ class Cloner:
         out = apply_edits(html, edits)
         if self.animations and getattr(self._tls, "collect", None) is None:
             out = reveal.inject(out)   # a no-op unless the browser tagged scroll-reveal elements
+        if self.carousels and getattr(self._tls, "collect", None) is None:
+            out = carousel.inject(out)   # a no-op unless sliders were captured
         return out, links
 
 
@@ -2141,6 +2179,13 @@ def start_cleanup_thread(interval=600):
 # ---------------------------------------------------------------- ZIP export
 SECRET_FILE = re.compile(r"^\.env(\..*)?$|.*\.(db|db-journal|db-wal|db-shm|sqlite|sqlite3)$", re.I)
 CMS_SKIP_DIRS = {"node_modules", ".next"}
+ENV_EXAMPLE = """# PostgreSQL connection URL, for example postgres://user:password@localhost:5432/dbname
+# Write special characters in the password as %-codes: @ is %40, # is %23, / is %2F, $ is %24.
+# `node setup.mjs` fills this in for you.
+DATABASE_URL=
+# Any long random string. `node setup.mjs` creates one for you.
+PAYLOAD_SECRET=
+"""
 
 
 def zip_entries(site_dir, kind):
@@ -2160,13 +2205,7 @@ def zip_entries(site_dir, kind):
             files.append((p, f if rel == "." else rel.replace(os.sep, "/") + "/" + f))
     extra = []
     if kind == "cms":
-        keys = []
-        try:
-            with open(os.path.join(base, ".env"), encoding="utf-8") as fh:
-                keys = [m.group(1) for m in (re.match(r"\s*([A-Za-z_]\w*)\s*=", l) for l in fh) if m]
-        except OSError:
-            pass
-        extra.append((".env.example", "".join(f"{k}=\n" for k in (keys or ["DATABASE_URL", "PAYLOAD_SECRET"])).encode()))
+        extra.append((".env.example", ENV_EXAMPLE.encode()))
     return files, extra
 
 
@@ -2573,7 +2612,8 @@ class Handler(BaseHTTPRequestHandler):
                        root=workspace_root(folder), owner=folder, page_workers=page_workers, delay_ms=delay_ms,
                        respect_robots=req.get("respect_robots") is not False, user_agent=req.get("user_agent"),
                        headers=req.get("headers"), cookie=req.get("cookie"), refresh=req.get("refresh") is True,
-                       animations=req.get("animations") is not False)
+                       animations=req.get("animations") is not False,
+                       carousels=None if req.get("carousels") is None else req.get("carousels") is True)
         except OSError as e:
             return send_json(self, {"error": f"Cannot create the output folder: {e}"}, 500)
         job_id = register_job(c, lambda j: isinstance(j, Cloner) and j.site_dir == c.site_dir, clone_capacity(folder))
@@ -2589,18 +2629,21 @@ class Handler(BaseHTTPRequestHandler):
         site = str(req.get("site") or "")
         if site not in [s["site"] for s in list_sites(root, folder)]:
             raise ValueError("Site not found. Clone it first.")
-        db = req.get("db") or "sqlite"
+        db = req.get("db") or "postgres"
         if db not in payload_gen.DB:
-            raise ValueError("Unknown database type")
+            raise ValueError("Only PostgreSQL is supported for the CMS")
         db_url = str(req.get("db_url") or "").strip()
-        if db == "sqlite":
-            db_url = db_url or "file:./payload.db"
+        if not CMS_DEV:
+            db_url = ""   # the server never connects to a database here, so never keep a password for one
         elif not db_url:
-            raise ValueError("Enter a database connection string")
-        if len(db_url) > 2000 or any(ch in db_url for ch in "\r\n\x00"):
-            raise ValueError("The connection string is not valid")
+            raise ValueError("Enter the PostgreSQL connection URL")
+        if db_url:
+            if not re.match(r"^postgres(ql)?://", db_url, re.I):
+                raise ValueError("The connection URL must start with postgres:// or postgresql://")
+            if len(db_url) > 2000 or any(ch in db_url for ch in "\r\n\x00"):
+                raise ValueError("The connection URL is not valid")
         port = parse_int(req.get("port"), 3000, 1024, 65535, "Port")
-        # with CLONER_CMS_DEV=0 only the project is generated; npm and dev servers stay off the server
+        # unless CLONER_CMS_DEV=1 only the project is generated; npm and dev servers stay off the server
         start, install, seed = (req.get(k) is True and CMS_DEV for k in ("start", "install", "seed"))
         if start and MAX_DEV_SERVERS and live_dev_servers(exclude=(folder, site)) >= MAX_DEV_SERVERS:
             raise CapacityError(f"The server already runs {MAX_DEV_SERVERS} CMS dev servers, which is its limit. "
