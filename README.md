@@ -1,12 +1,11 @@
 # Cloner
 
 A local tool that copies a website to a folder, then turns the copy into an editable
-[Payload CMS](https://payloadcms.com) project. A small load tester is included.
+[Payload CMS](https://payloadcms.com) project.
 
 - **Clone**: saves pages, images, styles, fonts and linked documents so the site opens offline.
 - **Build a CMS**: each cloned page becomes a Payload document, each section becomes a block, and editors change
   text, images and links without touching HTML. The header and footer shared by every page live in one place.
-- **`loadtest.js`**: a dependency-free HTTP load tester. Only point it at servers you own or may test.
 
 Only clone sites you have the right to copy.
 
@@ -21,7 +20,7 @@ Only clone sites you have the right to copy.
   ```
 
   Without Playwright, Cloner falls back to plain mode and says so in the activity log.
-- Node.js 22 or newer and npm, only for **Build a CMS** and `loadtest.js`.
+- Node.js 22 or newer and npm, only for **Build a CMS** when the server runs the CMS itself (see `CLONER_CMS_DEV`).
 
 ## Run it
 
@@ -102,7 +101,6 @@ still saved), a browser that crashes (restarted once), and a clone that runs pas
 | `payload_gen.py` | Splits cloned pages into sections, extracts editable content, writes the Payload project |
 | `templates/payload-blank/` | Starting point copied into each generated project |
 | `index.html` | The single-page UI |
-| `loadtest.js` | Load tester |
 | `tests/` | Unit tests |
 
 ### Workspaces, downloads and storage
@@ -138,6 +136,31 @@ still saved), a browser that crashes (restarted once), and a clone that runs pas
 
 Cleanup runs every 10 minutes and never touches a site that is being cloned, built or served by a dev server.
 
+### Running it for a team on an internal server
+
+```
+CLONER_HOST=0.0.0.0 CLONER_PORT=8000 CLONER_ALLOWED_HOSTS='*' CLONER_SHARED=1 CLONER_CMS_DEV=0 \
+CLONER_DATA_DIR=/var/lib/cloner CLONER_TTL_HOURS=168 CLONER_MAX_SITES=200 python cloner.py
+```
+
+- `CLONER_SHARED=1`: one library for everyone. Whatever one person clones, everybody sees, can open, download,
+  refresh and delete. No cookies are used, so it makes no difference which laptop or browser you open it from.
+  (Without it, each browser has its own private library.)
+- `CLONER_ALLOWED_HOSTS`: the address(es) people type, for example `10.1.2.3:8000`, comma separated, or `*` for any
+  address on a trusted network. Without it, every address except `localhost` gets `403 Forbidden host`.
+- `CLONER_CMS_DEV=0`: **Build CMS** only generates the project and offers **CMS ZIP**; nothing runs `npm` or starts a
+  dev server on the server. Dev server links would otherwise point at `localhost`, which on someone else's laptop
+  is their own machine. With it on, links use the address you opened Cloner by.
+- Limits (`0` = none): `CLONER_MAX_CLONES` (4 at once on the server), `CLONER_MAX_PER_USER` (2 per browser, not used
+  when shared), `CLONER_MAX_BUILDS` (2), `CLONER_MAX_DEV_SERVERS` (3). Over the limit, the person gets a clear
+  message and tries again later.
+- `GET /health` answers `{"ok": true, "running": N}` for monitoring (HTTP 503 if the data folder is not writable).
+- Logs go to stderr: one line per request (not the constant status polling) and one per clone or build started,
+  finished or failed, with no cookies, headers or passwords. `CLONER_LOG_LEVEL` sets the level.
+- If the server stops while a clone is running, that site is marked **Interrupted** the next time it starts; use
+  **Refresh** to finish it. Run it under a service manager (systemd, a Windows service) so it restarts by itself.
+- Put the data folder on a disk that survives restarts, and set the cleanup variables above so it cannot fill up.
+
 ### Security notes
 
 By default the server listens on `127.0.0.1` and rejects requests whose `Host` or `Origin` is not Cloner itself, so
@@ -145,25 +168,12 @@ other websites you visit cannot drive it. Cloned pages are served with a sandbox
 call the API. Workspaces separate visitors but are not accounts: if you expose Cloner to other people, put it behind
 HTTPS and your own authentication, because anyone who can reach it can make the server fetch URLs and run `npm`.
 
-## Load tester
-
-```
-node loadtest.js --url https://example.com
-node loadtest.js --url https://example.com/api --stages "30s:20,1m:100,30s:0" --rps 200
-node loadtest.js --url https://example.com/login --method POST --body '{"u":"test"}' \
-     --header "Content-Type: application/json"
-```
-
-Each stage ramps virtual users linearly to its target. The exit code is 1 when a threshold (`--p95`, `--p99`,
-`--error-rate`) fails, so it can gate CI. A JSON report is written to `loadtest-report.json`. See the comment at
-the top of `loadtest.js` for every option.
-
 ## Tests
 
 ```
 python -m unittest discover -s tests -t .
-node --test tests/loadtest.test.js
 ```
 
 The tests cover URL normalization, HTML and CSS rewriting, the crawler's link fix-up pass, the Payload
-tokenizer, `TreeBuilder`, `extract_content` and the load tester. They do not start a browser or run npm.
+tokenizer, `TreeBuilder`, `extract_content`, workspaces, limits and the server settings. They do not start a
+browser or run npm. CI runs them on Linux and Windows, Python 3.10 and 3.12.

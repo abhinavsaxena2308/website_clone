@@ -14,6 +14,7 @@ import html as htmlmod
 import http.client
 import io
 import json
+import logging
 import mimetypes
 import os
 import re
@@ -57,6 +58,28 @@ PORT = int(os.environ.get("CLONER_PORT", "8000"))
 ALLOWED_HOSTS = {f"localhost:{PORT}", f"127.0.0.1:{PORT}"} | {
     x.strip().lower() for x in os.environ.get("CLONER_ALLOWED_HOSTS", "").split(",") if x.strip()}
 ALLOWED_ORIGINS = {f"{scheme}://{h}" for h in ALLOWED_HOSTS for scheme in ("http", "https")}
+
+
+def _int_env(name, default):
+    try:
+        return int(os.environ.get(name, default))
+    except (TypeError, ValueError):
+        return default
+
+
+# CLONER_ALLOWED_HOSTS=* accepts any address: for a server on a trusted internal network.
+ANY_HOST = "*" in ALLOWED_HOSTS
+# CLONER_SHARED=1: everyone who opens the server sees and manages the same sites (no per-browser workspaces).
+SHARED = os.environ.get("CLONER_SHARED") == "1"
+SHARED_FOLDER = hashlib.sha256(b"cloner-shared-workspace").hexdigest()[:32]
+# CLONER_CMS_DEV=0: "Build CMS" only generates the project to download. No npm and no dev servers run on the server.
+CMS_DEV = os.environ.get("CLONER_CMS_DEV", "1") != "0"
+MAX_CLONES = _int_env("CLONER_MAX_CLONES", 4)          # clones running at once on the whole server (0 = no limit)
+MAX_BUILDS = _int_env("CLONER_MAX_BUILDS", 2)          # CMS builds running at once
+MAX_PER_USER = _int_env("CLONER_MAX_PER_USER", 2)      # clones one browser may run at once (not used in shared mode)
+MAX_DEV_SERVERS = _int_env("CLONER_MAX_DEV_SERVERS", 3)
+log = logging.getLogger("cloner")
+access_log = logging.getLogger("cloner.access")
 MAX_BODY = 1 << 20
 MAX_JOBS = 40
 
@@ -1629,11 +1652,20 @@ JOBS_LOCK = threading.Lock()
 DEV_SERVERS = {}  # (workspace folder, site) -> (Popen, port)
 
 
-def register_job(job, conflict=None):
-    """Store a job and evict the oldest inactive ones. `conflict(j)` -> True blocks a duplicate."""
+class CapacityError(RuntimeError):
+    """The server is busy: too many jobs of this kind are already running."""
+
+
+def register_job(job, conflict=None, capacity=None):
+    """Store a job and evict the oldest inactive ones. `conflict(j)` -> True blocks a duplicate (returns None);
+    `capacity(running_jobs)` -> a message raises CapacityError when the server is at its limit."""
     with JOBS_LOCK:
         if conflict and any(conflict(j) for j in JOBS.values() if j.is_active()):
             return None
+        if capacity:
+            message = capacity([j for j in JOBS.values() if not j.finished])
+            if message:
+                raise CapacityError(message)
         job_id = uuid.uuid4().hex[:8]
         JOBS[job_id] = job
         for k in [k for k, j in JOBS.items() if k != job_id and not j.is_active()]:
@@ -1643,13 +1675,75 @@ def register_job(job, conflict=None):
         return job_id
 
 
+def clone_capacity(folder):
+    def check(running):
+        clones = [j for j in running if isinstance(j, Cloner)]
+        if MAX_CLONES and len(clones) >= MAX_CLONES:
+            return f"The server is already copying {len(clones)} sites, which is its limit. Try again in a minute."
+        if MAX_PER_USER and not SHARED and sum(1 for j in clones if j.owner == folder) >= MAX_PER_USER:
+            return f"You already have {MAX_PER_USER} clones running. Wait for one to finish, or stop it."
+    return check
+
+
+def build_capacity(running):
+    builds = [j for j in running if isinstance(j, PayloadJob)]
+    if MAX_BUILDS and len(builds) >= MAX_BUILDS:
+        return f"The server is already building {len(builds)} CMS projects, which is its limit. Try again in a minute."
+
+
+def live_dev_servers(exclude=None):
+    return sum(1 for k, (p, _port) in DEV_SERVERS.items() if k != exclude and p.poll() is None)
+
+
+def log_url(url):
+    """A URL that is safe to write to a log: no user name or password."""
+    try:
+        s = urlsplit(url)
+        return urlunsplit((s.scheme, s.netloc.rpartition("@")[2], s.path, s.query, ""))
+    except ValueError:
+        return "(unreadable address)"
+
+
+def mark_interrupted():
+    """A clone that was running when the server stopped is left half done. Say so, so the UI can offer Refresh."""
+    paths = []
+    try:
+        top = os.listdir(OUT_DIR)
+    except OSError:
+        return 0
+    for a in top:
+        pa = os.path.join(OUT_DIR, a)
+        if not os.path.isdir(pa) or os.path.islink(pa):
+            continue
+        paths.append(os.path.join(pa, "meta.json"))      # a clone from before workspaces existed
+        try:
+            subs = os.listdir(pa)
+        except OSError:
+            continue
+        paths += [os.path.join(pa, b, "meta.json") for b in subs if os.path.isdir(os.path.join(pa, b))]
+    n = 0
+    for p in paths:
+        meta = read_json(p)
+        if meta.get("status") == "running":
+            meta["status"], meta["finished_at"] = "interrupted", utc_now()
+            try:
+                write_json(p, meta)
+                n += 1
+            except OSError:
+                pass
+    return n
+
+
 def run_job(c):
     try:
         c.run()
     except Exception as e:
         c.error = str(e)
+        log.error("clone failed site=%s: %s", c.site_name, e)
     c.cache.clear()
     c.finished = True
+    log.info("clone finished site=%s status=%s pages=%d files=%d errors=%d seconds=%d", c.site_name, c.status,
+             c.done_pages, len(c.assets) - c.failed - c.missing, c.failed + c.page_failed, time.time() - c.created)
 
 
 def port_in_use(port):
@@ -1812,7 +1906,9 @@ def run_payload_job(j):
         else:
             j.error = str(e)
             j.say(f"ERROR: {e}")
+            log.error("cms build failed site=%s: %s", j.site_name, e)
     j.finished = True
+    log.info("cms build finished site=%s ok=%s", j.site_name, j.error is None and not j.cancelled)
 
 
 def list_jobs(folder):
@@ -1898,6 +1994,9 @@ def site_path(root, site):
 
 def list_sites(root, owner=None):
     out = []
+    with JOBS_LOCK:   # sites somebody is cloning or building right now (useful when the library is shared)
+        busy = {j.site_name: "build" if isinstance(j, PayloadJob) else "clone"
+                for j in JOBS.values() if j.owner == owner and not j.finished}
     if os.path.isdir(root):
         for s in sorted(os.listdir(root)):
             d = site_path(root, s)
@@ -1907,6 +2006,7 @@ def list_sites(root, owner=None):
                 meta = read_json(os.path.join(d, "meta.json"))
                 out.append({
                     "site": s,
+                    "busy": busy.get(s),
                     "url": meta.get("url"),
                     "cloned_at": meta.get("cloned_at"),
                     "options": meta.get("options"),
@@ -2002,6 +2102,7 @@ def cleanup_sites(ttl_hours=None, max_sites=None, now=None):
         try:
             remove_tree(d)
             removed.append((folder, s))
+            log.info("cleanup removed site=%s", s)
             return True
         except RuntimeError:
             return False
@@ -2158,8 +2259,10 @@ def parse_int(value, default, lo, hi, label):
 class Handler(BaseHTTPRequestHandler):
     _new_ws = None
 
-    def log_message(self, *a):
-        pass
+    def log_message(self, fmt, *args):
+        if self.path.split("?")[0] in ("/status", "/health", "/jobs", "/sites", "/config", "/compare/image"):
+            return   # polled constantly: would drown everything else
+        access_log.info("%s %s", self.client_address[0], fmt % args)
 
     def end_headers(self):
         if self._new_ws:
@@ -2170,7 +2273,11 @@ class Handler(BaseHTTPRequestHandler):
         super().end_headers()
 
     def _workspace(self):
-        """Folder name of the caller's workspace. A new cookie is issued the first time we see someone."""
+        """Folder name of the caller's workspace. A new cookie is issued the first time we see someone.
+        In shared mode there is one workspace for everybody and no cookie."""
+        if SHARED:
+            self._new_ws = None
+            return SHARED_FOLDER
         m = re.search(r"(?:^|;\s*)" + WS_COOKIE + r"=([0-9a-f]{32})(?:;|$)", self.headers.get("Cookie") or "")
         if m:
             self._new_ws = None
@@ -2179,13 +2286,25 @@ class Handler(BaseHTTPRequestHandler):
             ws = self._new_ws = secrets.token_hex(16)
         return ws_folder(ws)
 
+    def _host_ok(self):
+        host = (self.headers.get("Host") or "").lower()
+        return bool(host) and (ANY_HOST or host in ALLOWED_HOSTS)
+
+    def _origin_ok(self, origin):
+        origin = origin.lower()
+        if origin in ALLOWED_ORIGINS:
+            return True
+        # with any host allowed, a page may call this server from its own address, and from nowhere else
+        return ANY_HOST and urlparse(origin).netloc == (self.headers.get("Host") or "").lower()
+
     def _guard(self, check_origin=True):
         """Reject DNS-rebinding (bad Host) and cross-site requests (bad Origin): this server can run commands."""
-        if (self.headers.get("Host") or "").lower() not in ALLOWED_HOSTS:
-            send_json(self, {"error": "Forbidden host"}, 403)
+        if not self._host_ok():
+            send_json(self, {"error": "Forbidden host. If you open Cloner by an address other than localhost, "
+                                      "set CLONER_ALLOWED_HOSTS on the server to include it."}, 403)
             return False
         origin = self.headers.get("Origin")
-        if check_origin and origin and origin.lower() not in ALLOWED_ORIGINS:
+        if check_origin and origin and not self._origin_ok(origin):
             send_json(self, {"error": "Forbidden origin"}, 403)
             return False
         return True
@@ -2193,6 +2312,11 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         url = urlparse(self.path)
         path = url.path
+        if path == "/health":   # for monitoring: no Host check, no cookie
+            ok = os.path.isdir(OUT_DIR) and os.access(OUT_DIR, os.W_OK)
+            with JOBS_LOCK:
+                running = sum(1 for j in JOBS.values() if not j.finished)
+            return send_json(self, {"ok": ok, "running": running}, 200 if ok else 503)
         if path.startswith("/view/"):
             if not self._guard(check_origin=False):
                 return
@@ -2230,6 +2354,9 @@ class Handler(BaseHTTPRequestHandler):
             return send_json(self, {"sites": list_sites(workspace_root(folder), folder)})
         if path == "/jobs":
             return send_json(self, {"jobs": list_jobs(folder)})
+        if path == "/config":
+            return send_json(self, {"shared": SHARED, "cms_dev": CMS_DEV, "max_clones": MAX_CLONES,
+                                    "max_builds": MAX_BUILDS})
         if path == "/sites/info":
             d = site_path(workspace_root(folder), (parse_qs(url.query).get("site") or [""])[0])
             if not d:
@@ -2358,19 +2485,22 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_POST(self):
-        if not self._guard():
-            return
-        folder = self._workspace()
         try:
             length = int(self.headers.get("Content-Length") or 0)
         except ValueError:
             return send_json(self, {"error": "Invalid Content-Length"}, 400)
         if length < 0 or length > MAX_BODY:
             return send_json(self, {"error": "Request body too large"}, 413)
+        # Read the body before answering anything. A reply sent while the client is still uploading makes the
+        # connection reset, and the client then sees "connection aborted" instead of our error message.
+        body = self.rfile.read(length)
+        if not self._guard():
+            return
+        folder = self._workspace()
         if (self.headers.get("Content-Type") or "").split(";")[0].strip().lower() != "application/json":
             return send_json(self, {"error": "Content-Type must be application/json"}, 415)
         try:
-            req = json.loads(self.rfile.read(length) or b"{}")
+            req = json.loads(body or b"{}")
             if not isinstance(req, dict):
                 raise ValueError
         except ValueError:
@@ -2394,6 +2524,8 @@ class Handler(BaseHTTPRequestHandler):
                 return send_json(self, {"cancelled": result})
         except ValueError as e:
             return send_json(self, {"error": str(e)}, 400)
+        except CapacityError as e:
+            return send_json(self, {"error": str(e)}, 429)
         send_json(self, {"error": "not found"}, 404)
 
     def remove_site(self, req, folder):
@@ -2444,9 +2576,11 @@ class Handler(BaseHTTPRequestHandler):
                        animations=req.get("animations") is not False)
         except OSError as e:
             return send_json(self, {"error": f"Cannot create the output folder: {e}"}, 500)
-        job_id = register_job(c, lambda j: isinstance(j, Cloner) and j.site_dir == c.site_dir)
+        job_id = register_job(c, lambda j: isinstance(j, Cloner) and j.site_dir == c.site_dir, clone_capacity(folder))
         if not job_id:
-            return send_json(self, {"error": "You are already cloning this site"}, 409)
+            return send_json(self, {"error": "This site is already being cloned right now"}, 409)
+        log.info("clone started site=%s url=%s pages<=%d render=%s refresh=%s login=%s", c.site_name, log_url(c.start),
+                 max_pages, c.render, c.refresh, c.http.has_auth)
         threading.Thread(target=run_job, args=(c,), daemon=True).start()
         send_json(self, {"id": job_id})
 
@@ -2466,11 +2600,16 @@ class Handler(BaseHTTPRequestHandler):
         if len(db_url) > 2000 or any(ch in db_url for ch in "\r\n\x00"):
             raise ValueError("The connection string is not valid")
         port = parse_int(req.get("port"), 3000, 1024, 65535, "Port")
-        j = PayloadJob(site, db, db_url, req.get("install") is True, req.get("seed") is True,
-                       req.get("start") is True, port, root=root, owner=folder)
-        job_id = register_job(j, lambda o: isinstance(o, PayloadJob) and o.key == j.key)
+        # with CLONER_CMS_DEV=0 only the project is generated; npm and dev servers stay off the server
+        start, install, seed = (req.get(k) is True and CMS_DEV for k in ("start", "install", "seed"))
+        if start and MAX_DEV_SERVERS and live_dev_servers(exclude=(folder, site)) >= MAX_DEV_SERVERS:
+            raise CapacityError(f"The server already runs {MAX_DEV_SERVERS} CMS dev servers, which is its limit. "
+                                "Stop one of them first.")
+        j = PayloadJob(site, db, db_url, install, seed, start, port, root=root, owner=folder)
+        job_id = register_job(j, lambda o: isinstance(o, PayloadJob) and o.key == j.key, build_capacity)
         if not job_id:
             return send_json(self, {"error": "A build is already running for this site"}, 409)
+        log.info("cms build started site=%s db=%s install=%s seed=%s start=%s", site, db, install, seed, start)
         threading.Thread(target=run_payload_job, args=(j,), daemon=True).start()
         send_json(self, {"id": job_id})
 
@@ -2485,11 +2624,22 @@ class QuietServer(ThreadingHTTPServer):
 
 
 def main():
+    logging.basicConfig(level=(os.environ.get("CLONER_LOG_LEVEL") or "INFO").upper(),
+                        format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     os.makedirs(OUT_DIR, exist_ok=True)
+    interrupted = mark_interrupted()
+    if interrupted:
+        log.warning("%d clone(s) were still running when the server last stopped; marked as interrupted", interrupted)
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     server = QuietServer((HOST, PORT), Handler)
     start_cleanup_thread()
+    if HOST not in ("127.0.0.1", "localhost", "::1") and not ANY_HOST and len(ALLOWED_HOSTS) <= 2:
+        log.warning("Listening on %s but CLONER_ALLOWED_HOSTS is not set, so browsers that use any other address get "
+                    "'403 Forbidden host'. Set CLONER_ALLOWED_HOSTS=<address>:%d (comma separated), or * to accept "
+                    "any address on a trusted network.", HOST, PORT)
     print(f"Cloner running at http://localhost:{PORT}  (data: {OUT_DIR})")
+    log.info("listening on %s:%d shared=%s cms_dev=%s limits: clones=%d builds=%d per_user=%d dev_servers=%d", HOST, PORT,
+             SHARED, CMS_DEV, MAX_CLONES, MAX_BUILDS, MAX_PER_USER, MAX_DEV_SERVERS)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

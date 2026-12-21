@@ -200,8 +200,11 @@ class Secrets(CrawlCase):
 # ---------------------------------------------------------------- pacing and robots
 class Politeness(unittest.TestCase):
     def test_pacer_spaces_requests_across_threads(self):
+        """The k-th request to get through can never be earlier than k intervals after the start. (Late is fine:
+        a loaded machine delays threads, it can never make the pacer let one through early.)"""
         pacer, ev, stamps = cloner.Pacer(0.08), threading.Event(), []
         lock = threading.Lock()
+        t0 = time.monotonic()
 
         def hit():
             pacer.wait(ev)
@@ -211,7 +214,8 @@ class Politeness(unittest.TestCase):
         [t.start() for t in ts]
         [t.join() for t in ts]
         stamps.sort()
-        self.assertTrue(all(b - a >= 0.06 for a, b in zip(stamps, stamps[1:])), stamps)
+        for k, stamp in enumerate(stamps):
+            self.assertGreaterEqual(stamp, t0 + k * 0.08 - 0.01, (k, stamps))
 
     def test_pacer_gives_up_waiting_when_cancelled(self):
         pacer, ev = cloner.Pacer(5), threading.Event()

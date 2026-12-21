@@ -60,6 +60,9 @@
   .pill { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 99px; background: var(--line-2); color: var(--ink-2); white-space: nowrap; }
   .pill.cms { background: var(--cobalt-soft); color: var(--cobalt); }
   .pill.live { background: var(--ok-soft); color: var(--ok); }
+  .pill.busy { background: var(--cobalt-soft); color: var(--cobalt); }
+  .pill.warn { background: var(--bad-soft); color: var(--bad); }
+  .libnote { padding: 0 14px 8px; margin: 0; }
 
   /* top bar */
   .bar { display: flex; align-items: center; gap: 14px; padding: 8px 16px; background: var(--panel); border-bottom: 1px solid var(--line); flex: none; }
@@ -340,6 +343,7 @@
 <div class="shell">
   <aside class="rail" aria-label="Cloned sites">
     <h2 class="library-title">Site library</h2>
+    <p class="hint libnote" id="libNote" hidden></p>
     <div class="rail-head">
       <label class="sr" for="siteSearch">Search cloned sites</label>
       <input id="siteSearch" type="search" placeholder="Search sites" autocomplete="off">
@@ -384,6 +388,7 @@
           <button class="linkbtn danger" id="delSite" type="button">Delete</button>
         </div>
       </div>
+      <p class="hint" id="pNote" role="status" hidden></p>
 
       <div class="ptabs" id="ptabs" role="tablist" aria-label="Site tools">
         <button class="ptab" role="tab" id="ptab-preview" data-tab="preview" aria-controls="pp-preview" aria-selected="true" type="button">Preview</button>
@@ -457,6 +462,7 @@
               <button class="btn" id="pGo" type="button">Build &amp; Launch CMS</button>
             </div>
           </div>
+          <p class="hint" id="cmsHint" hidden>On this server Cloner only generates the CMS project. Download the CMS ZIP and run it on your own computer with <code>npm install</code> and <code>npm run dev</code>.</p>
           <div class="meta" id="pProj"></div>
           <details class="adv" id="adv">
             <summary>Database &amp; build settings</summary>
@@ -752,7 +758,7 @@ function finishCloneUi() { clone.id = null; $('go').disabled = false; $('stopClo
 
 // Follows a clone job until it ends. Used for a new clone and for one found running after a page reload.
 function watchClone(id) {
-  clone.id = id; $('stopClone').hidden = false; $('stopClone').disabled = false;
+  clone.id = id; rememberJob(id); $('stopClone').hidden = false; $('stopClone').disabled = false;
   let warned = false;
   clone.stop = startPolling(id, 700, s => {
     addLines(s.log);
@@ -824,8 +830,32 @@ $('stopClone').onclick = async () => {
 };
 
 /* ---------- Site library ---------- */
+/* ---------- Server settings ---------- */
+let cfg = { shared: false, cms_dev: true };
+async function loadConfig() {
+  try { cfg = Object.assign(cfg, await api('/config')); } catch (e) { /* an older server: keep the defaults */ }
+  $('libNote').hidden = !cfg.shared;
+  $('libNote').textContent = 'Shared library: everyone who opens this server sees, downloads and manages these sites.';
+  for (const id of ['pInstall', 'pSeed', 'pStart']) $(id).closest('label').hidden = !cfg.cms_dev;
+  $('cmsHint').hidden = cfg.cms_dev;
+  // others add sites too: pick them up without a reload
+  if (cfg.shared) setInterval(() => { if (!document.hidden) loadSites(); }, 15000);
+}
+// A CMS dev server started on the server is reachable at the address you used to open Cloner, not at "localhost".
+function devUrl(u) {
+  try { const x = new URL(u); if (x.hostname === 'localhost' || x.hostname === '127.0.0.1') x.hostname = location.hostname; return x.origin; }
+  catch (e) { return u; }
+}
+// Reloading the page should reconnect to your own jobs. On a shared server other people's jobs are not yours.
+const MY_JOBS_KEY = 'cloner-my-jobs';
+function myJobs() { try { return JSON.parse(sessionStorage.getItem(MY_JOBS_KEY) || '[]'); } catch (e) { return []; } }
+function rememberJob(id) { try { sessionStorage.setItem(MY_JOBS_KEY, JSON.stringify([...myJobs(), id].slice(-20))); } catch (e) { /* storage blocked */ } }
+
 function pillFor(s) {
+  if (s.busy === 'clone') return ['Cloning…', 'busy'];
+  if (s.busy === 'build') return ['Building…', 'busy'];
   if (s.running) return ['Live', 'live'];
+  if (s.status === 'interrupted') return ['Interrupted', 'warn'];
   return s.payload ? ['CMS', 'cms'] : ['Static', ''];
 }
 
@@ -865,7 +895,7 @@ function renderSites() {
       a.setAttribute('aria-label', aria + ' ' + s.site); return a;
     };
     acts.appendChild(link('Open clone', viewUrl(s), 'Open the clone of'));
-    if (s.running) { acts.appendChild(link('Open site', s.running, 'Open the running CMS site for')); acts.appendChild(link('Open /admin', s.running + '/admin', 'Open the admin panel of')); }
+    if (s.running) { const u = devUrl(s.running); acts.appendChild(link('Open site', u, 'Open the running CMS site for')); acts.appendChild(link('Open /admin', u + '/admin', 'Open the admin panel of')); }
     li.appendChild(acts); ul.appendChild(li);
   }
 }
@@ -943,10 +973,13 @@ function renderProject(s) {
   if (s.payload) $('pZip').href = '/download/' + encodeURIComponent(s.site) + '-cms.zip';
   $('pStop').hidden = !s.running;
   $('pLinks').style.display = s.running ? 'flex' : 'none';
-  if (s.running) { $('pSiteLink').href = s.running; $('pAdminLink').href = s.running + '/admin'; }
+  if (s.running) { $('pSiteLink').href = devUrl(s.running); $('pAdminLink').href = devUrl(s.running) + '/admin'; }
   $('pGo').disabled = !!(build && build.running);
   $('pCancel').hidden = !(build && build.running && build.site === s.site);
-  $('pGo').textContent = s.payload ? 'Rebuild & Launch CMS' : 'Build & Launch CMS';
+  $('pGo').textContent = cfg.cms_dev ? (s.payload ? 'Rebuild & Launch CMS' : 'Build & Launch CMS') : (s.payload ? 'Regenerate CMS project' : 'Generate CMS project');
+  const note = s.busy === 'clone' ? 'This site is being copied right now. Reload the preview when it finishes.'
+    : s.status === 'interrupted' ? 'The server stopped while this site was being copied, so it may be incomplete. Use Refresh to copy it again.' : '';
+  $('pNote').hidden = !note; $('pNote').textContent = note;
 }
 
 $('delSite').onclick = async () => {
@@ -996,7 +1029,7 @@ function pSet(text, kind) { $('pStatus').textContent = text; $('pDot').className
 
 // Follows a CMS build (and the dev server it starts). Used for a new build and for one found after a reload.
 function watchBuild(id, job, start) {
-  const site = job.site; job.id = id;
+  const site = job.site; job.id = id; rememberJob(id);
   const say = (t, k) => { job.text = t; pSet(`${site}: ${t}`, k); };
   let ready = false;
   job.stop = startPolling(id, 1000, s => {
@@ -1011,10 +1044,10 @@ function watchBuild(id, job, start) {
       setDrawer(true, 'cms'); loadSites(); return true;
     }
     if (!s.url) {
-      job.running = false; say(`Project built in ${since(start)}`, 'ok'); toast(`${site}: CMS project built.`, 'ok'); autoCollapse(); loadSites(); return true;
+      job.running = false; say(`Project built in ${since(start)}`, 'ok'); toast(`${site}: CMS project built.${cfg.cms_dev ? '' : ' Download the CMS ZIP to run it on your computer.'}`, 'ok'); autoCollapse(); loadSites(); return true;
     }
     if (s.dev_alive) {   // the dev server keeps streaming output, so keep polling while it runs
-      if (!ready) { ready = true; job.running = false; say(`Ready. Dev server is running (${since(start)})`, 'ok'); toast(`${site}: CMS is running at ${s.url}`, 'ok'); autoCollapse(); loadSites(); }
+      if (!ready) { ready = true; job.running = false; say(`Ready. Dev server is running (${since(start)})`, 'ok'); toast(`${site}: CMS is running at ${devUrl(s.url)}`, 'ok'); autoCollapse(); loadSites(); }
       return false;
     }
     job.running = false;
@@ -1042,7 +1075,7 @@ $('pGo').onclick = async () => {
   pSet(`${site}: starting…`, 'run'); renderWork();
   try {
     const d = await post('/payload', { site, db, db_url: $('pUrl').value.trim(), port,
-      install: $('pInstall').checked, seed: $('pSeed').checked, start: $('pStart').checked });
+      install: cfg.cms_dev && $('pInstall').checked, seed: cfg.cms_dev && $('pSeed').checked, start: cfg.cms_dev && $('pStart').checked });
     watchBuild(d.id, job, start);
   } catch (e) { job.running = false; pSet(`${site}: could not start: ${e.message}`, 'err'); toast('Could not start: ' + e.message, 'err'); renderWork(); }
 };
@@ -1059,6 +1092,7 @@ $('pCancel').onclick = async () => {
 async function resumeJobs() {
   let jobs;
   try { jobs = (await api('/jobs')).jobs; } catch (e) { return; }
+  if (cfg.shared) { const mine = myJobs(); jobs = jobs.filter(j => mine.includes(j.id)); }
   const c = jobs.filter(j => j.kind === 'clone').pop(), b = jobs.filter(j => j.kind === 'payload').pop();
   if (c && clone.phase !== 'running') {
     resetCloneUi(0); clone.start = Date.now() - c.elapsed * 1000;
@@ -1351,7 +1385,7 @@ $('cmpGo').onclick = async () => {
 loadOptions(); updateOptSummary();
 try { setDrawerHeight(parseInt(localStorage.getItem(DRAWER_KEY), 10) || 180, false); } catch (e) { setDrawerHeight(180, false); }
 try { showProjectTab(localStorage.getItem(PTAB_KEY) || 'preview'); } catch (e) { showProjectTab('preview'); }
-setLogTab('clone'); onDbChange(); renderWork(); loadSites(null, true).then(resumeJobs);
+setLogTab('clone'); onDbChange(); renderWork(); loadConfig().then(() => loadSites(null, true)).then(resumeJobs);
 </script>
 </body>
 </html>
