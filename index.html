@@ -317,6 +317,8 @@
       <div class="field"><label for="render">How to copy</label>
         <select id="render"><option value="always">Exact (browser)</option><option value="auto">Auto</option><option value="never">Fast (no browser)</option></select></div>
     </div>
+    <label class="toggle" title="Copies every page of the site: follows all its links and reads its sitemap. There is no page count, so a big site takes a long time."><input type="checkbox" id="oFull"><span>Clone the whole website</span></label>
+    <p class="hint" id="fullHint" hidden>Every page that links from the site, plus every page its sitemap lists, is copied as it is. The page count is ignored. A big site can take hours, so keep Exact mode for the best copy and use Stop if it runs too long.</p>
     <p class="hint">Exact opens every page in a headless browser and waits until it is fully built, so text that scripts fill in later is not missed. It is the slowest and the most faithful. Auto only uses the browser for pages that run scripts. Fast never does, and can miss anything a script adds.</p>
     <label class="toggle" title="Copies the fade-in and slide-in effects that play as you scroll, and makes sliders work again (dots, arrows and automatic advance), so nothing stays invisible or frozen in the clone"><input type="checkbox" id="oAnim" checked><span>Copy animations and sliders</span></label>
     <label class="toggle" title="Keep the page's own scripts so menus and tabs keep working offline. Some sites may redraw or break."><input type="checkbox" id="keep"><span>Keep scripts</span></label>
@@ -803,15 +805,16 @@ async function startClone(extra = {}) {
   if (!url) { toast('Enter a web address to clone.', 'err'); $('url').focus(); return; }
   if (/^[a-z][a-z0-9+.-]*:\/\//i.test(url) && !/^https?:\/\//i.test(url)) { toast('Only http and https addresses can be cloned.', 'err'); $('url').focus(); return; }
   if (!/^https?:\/\//i.test(url)) { url = 'https://' + url; $('url').value = url; }
-  const max = Number($('max').value);
-  if (!Number.isInteger(max) || max < 1) { setOptions(true); toast('Maximum pages must be a whole number, 1 or more.', 'err'); $('max').focus(); return; }
+  const full = $('oFull').checked;
+  const max = full ? 0 : Number($('max').value);
+  if (!full && (!Number.isInteger(max) || max < 1)) { setOptions(true); toast('Maximum pages must be a whole number, 1 or more.', 'err'); $('max').focus(); return; }
   const opts = readOptions();
   if (opts.error) { setOptions(true); toast(opts.error, 'err'); $(opts.field).focus(); return; }
 
   resetCloneUi(max); clone.start = Date.now();
   setStatus('Starting…', 'run');
   try {
-    const d = await post('/clone', { url, max_pages: max, keep_scripts: $('keep').checked, render: $('render').value, ...opts, ...extra });
+    const d = await post('/clone', { url, max_pages: full ? undefined : max, full_site: full, keep_scripts: $('keep').checked, render: $('render').value, ...opts, ...extra });
     watchClone(d.id);
   } catch (e) {
     finishCloneUi(); clone.phase = 'failed'; setStatus('Could not start: ' + e.message, 'err');
@@ -1123,7 +1126,8 @@ document.addEventListener('mousedown', e => {   // a click anywhere else puts th
 });
 // what the closed popover is currently set to, shown next to the Options button
 function updateOptSummary() {
-  const bits = [`${$('max').value || '?'} pages`, { always: 'exact', auto: 'auto', never: 'fast' }[$('render').value] || $('render').value];
+  $('max').disabled = $('oFull').checked; $('fullHint').hidden = !$('oFull').checked;
+  const bits = [$('oFull').checked ? 'whole site' : `${$('max').value || '?'} pages`, { always: 'exact', auto: 'auto', never: 'fast' }[$('render').value] || $('render').value];
   const w = Number($('oWorkers').value); if (w) bits.push(`${w} at once`);
   if ($('oCookie').value.trim() || $('oHeaders').value.trim()) bits.push('login set');
   if (!$('oRobots').checked) bits.push('robots.txt off');
@@ -1132,7 +1136,7 @@ function updateOptSummary() {
   const t = bits.join(' · ');
   $('optsToggle').title = 'Options: ' + t;
 }
-for (const id of ['max', 'render', 'keep', 'oWorkers', 'oDelay', 'oRobots', 'oAnim', 'oUa', 'oCookie', 'oHeaders']) {
+for (const id of ['max', 'render', 'keep', 'oFull', 'oWorkers', 'oDelay', 'oRobots', 'oAnim', 'oUa', 'oCookie', 'oHeaders']) {
   $(id).addEventListener('input', updateOptSummary); $(id).addEventListener('change', updateOptSummary);
 }
 function loadOptions() {
@@ -1145,6 +1149,7 @@ function loadOptions() {
     if (Number.isInteger(o.max) && o.max >= 1) $('max').value = o.max;
     if (o.v === 2 && ['auto', 'always', 'never'].includes(o.render)) $('render').value = o.render;   // older saves chose from a different default
     if (typeof o.keep === 'boolean') $('keep').checked = o.keep;
+    if (typeof o.full === 'boolean') $('oFull').checked = o.full;
     if (typeof o.ua === 'string') $('oUa').value = o.ua;
   } catch (e) { /* ignore a damaged value */ }
 }
@@ -1152,10 +1157,10 @@ function saveOptions() {
   try {
     localStorage.setItem(OPT_KEY, JSON.stringify({ workers: Number($('oWorkers').value), delay: Number($('oDelay').value),
       robots: $('oRobots').checked, anim: $('oAnim').checked, ua: $('oUa').value,
-      max: Number($('max').value), render: $('render').value, keep: $('keep').checked, v: 2 }));
+      max: Number($('max').value), render: $('render').value, keep: $('keep').checked, full: $('oFull').checked, v: 2 }));
   } catch (e) { /* storage blocked */ }
 }
-for (const id of ['oWorkers', 'oDelay', 'oRobots', 'oAnim', 'oUa', 'max', 'render', 'keep']) $(id).addEventListener('change', saveOptions);
+for (const id of ['oWorkers', 'oDelay', 'oRobots', 'oAnim', 'oUa', 'max', 'render', 'keep', 'oFull']) $(id).addEventListener('change', saveOptions);
 
 function readOptions() {
   const workers = Number($('oWorkers').value), delay = Number($('oDelay').value);
@@ -1177,7 +1182,8 @@ $('refresh').onclick = () => {
   }
   const o = s.options || {};
   $('url').value = s.url;
-  if (o.max_pages) $('max').value = o.max_pages;
+  $('oFull').checked = !!o.full_site;
+  if (o.max_pages && !o.full_site) $('max').value = o.max_pages;
   // an old copy made in Auto mode may have missed content a script fills in later: refresh it in Exact mode
   $('render').value = o.render === 'never' ? 'never' : 'always'; $('keep').checked = !!o.keep_scripts;
   if (o.page_workers) $('oWorkers').value = o.page_workers;

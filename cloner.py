@@ -105,6 +105,11 @@ MAX_PAGE_BYTES = 25 << 20              # a "page" bigger than this is not a web 
 CONNECT_TIMEOUT = 6                    # seconds to open a connection; reading may take longer
 BINARY_EXT = re.compile(r"\.(pdf|docx?|xlsx?|pptx?|csv|txt|zip|rar|7z|jpe?g|png|gif|webp|avif|ico|mp4|mp3|webm|woff2?|ttf|otf|eot|css|m?js)$", re.I)
 MAX_SEEN = 200_000                     # links remembered while crawling; past this new ones are ignored
+# "Clone the whole site" has no page count of its own; this is the safety stop (and the sitemap read limits)
+_fsm = os.environ.get("CLONER_FULL_SITE_MAX", "").strip()
+FULL_SITE_MAX = int(_fsm) if _fsm.isdigit() and int(_fsm) > 0 else 5000
+SITEMAP_MAX_FILES = 60                 # sitemap files read per site (an index points at many)
+SITEMAP_MAX_URLS = 50_000
 WINDOWS_RESERVED = {"con", "prn", "aux", "nul", *(f"com{i}" for i in range(1, 10)), *(f"lpt{i}" for i in range(1, 10))}
 
 
@@ -601,6 +606,13 @@ class Robots:
     def allowed(self, url):
         return self._load(url).can_fetch(ROBOTS_AGENT, url)
 
+    def sitemaps(self, url):
+        """Sitemap addresses the site's robots.txt announces."""
+        try:
+            return list(self._load(url).site_maps() or [])
+        except Exception:
+            return []
+
     def crawl_delay(self, url):
         try:
             return float(self._load(url).crawl_delay(ROBOTS_AGENT) or 0)
@@ -820,7 +832,12 @@ def _clamp(value, default, lo, hi):
 class Cloner:
     def __init__(self, start_url, max_pages=20, render="always", keep_scripts=False, root=None, owner=None, *,
                  page_workers=None, asset_workers=None, delay_ms=None, respect_robots=True,
-                 user_agent=None, headers=None, cookie=None, refresh=False, animations=True, carousels=None):
+                 user_agent=None, headers=None, cookie=None, refresh=False, animations=True, carousels=None,
+                 full_site=False):
+        self.full_site = bool(full_site)          # every page of the site: follow all links and read its sitemap
+        self.discovered = 1                       # pages known so far (full_site progress is shown against this)
+        if self.full_site:
+            max_pages = FULL_SITE_MAX
         self.render = normalize_render(render)
         self.animations = bool(animations) and not keep_scripts   # with the page's own scripts kept, its own animations run
         self.carousels = (self.animations if carousels is None else bool(carousels)) and not keep_scripts
@@ -1352,7 +1369,7 @@ class Cloner:
     def _options(self):
         return {"render": self.render, "max_pages": self.max_pages, "keep_scripts": self.keep_scripts,
                 "respect_robots": self.respect_robots, "delay_ms": self.delay_ms, "page_workers": self.page_workers,
-                "animations": self.animations, "carousels": self.carousels,
+                "animations": self.animations, "carousels": self.carousels, "full_site": self.full_site,
                 "user_agent": self.http.ua if self.http.ua != UA else None}
 
     def _write_meta(self, status):
@@ -1451,9 +1468,52 @@ class Cloner:
             self.page_urls[fname] = url
         return {"fname": fname, "links": links, "nfinal": nfinal}
 
+    def _sitemap_urls(self):
+        """Page addresses listed in the site's sitemap(s): /sitemap.xml and whatever robots.txt announces.
+        Follows sitemap indexes. Never raises: a site without a sitemap simply gives an empty list."""
+        origin = "{0.scheme}://{0.netloc}".format(urlsplit(self.start))
+        todo = deque([origin + "/sitemap.xml"])
+        for u in self.robots.sitemaps(self.start):
+            todo.append(u)
+        done, found, files = set(), [], 0
+        while todo and files < SITEMAP_MAX_FILES and len(found) < SITEMAP_MAX_URLS and not self.cancelled:
+            sm = todo.popleft()
+            if sm in done:
+                continue
+            done.add(sm)
+            try:
+                data, ctype, _ = fetch(sm, retries=1, timeout=20, retry_timeouts=False, settings=self.http,
+                                       max_bytes=50 * 1024 * 1024)
+                if data[:2] == b"\x1f\x8b":
+                    data = gzip.decompress(data)
+                text = decode_body(data, ctype)
+            except Exception:
+                continue
+            files += 1
+            locs = [htmlmod.unescape(m.strip()) for m in re.findall(r"<loc>\s*(.*?)\s*</loc>", text, re.S | re.I)]
+            if re.search(r"<sitemapindex", text, re.I):
+                todo.extend(locs)
+                continue
+            for loc in locs:
+                if HTTP_URL.match(loc) and host_key(loc) == self.key and not BINARY_EXT.search(urlsplit(loc).path):
+                    found.append(normalize_url(loc))
+                    if len(found) >= SITEMAP_MAX_URLS:
+                        break
+        if files:
+            self.log.append(f"sitemap: {len(found)} page address(es) found in {files} file(s)")
+        else:
+            self.log.append("note: no sitemap found; following the site's links instead")
+        return found
+
     def _crawl(self):
         queue = deque([self.start])
         seen = {self.start}
+        if self.full_site:
+            for u in self._sitemap_urls():
+                if u not in seen and len(seen) < MAX_SEEN:
+                    seen.add(u)
+                    queue.append(u)
+            self.discovered = len(seen)
         done = 0
         n = self.page_workers
         threads, tasks, results, pending = [], None, None, deque()
@@ -1522,6 +1582,7 @@ class Cloner:
                         if link not in seen and len(seen) < MAX_SEEN:
                             seen.add(link)
                             queue.append(link)
+                    self.discovered = len(seen)
                 elif isinstance(exc, Cancelled):
                     pass
                 elif isinstance(exc, DiskFull):
@@ -2383,7 +2444,8 @@ class Handler(BaseHTTPRequestHandler):
                     "dev_exit": None if c.dev is None or alive else c.dev.returncode})
             return send_json(self, {
                 "site": c.site_name, "folder": c.site_dir, "view": f"/view/{folder}/{c.site_name}/",
-                "pages": c.done_pages, "max_pages": c.max_pages, "assets": len(c.assets) - c.failed - c.missing,
+                "pages": c.done_pages, "full_site": c.full_site,
+                "max_pages": max(c.done_pages, min(c.max_pages, c.discovered)) if c.full_site else c.max_pages, "assets": len(c.assets) - c.failed - c.missing,
                 "errors": c.failed + c.page_failed, "current": c.current, "finished": c.finished,
                 "error": c.error, "cancelled": c.cancelled, "elapsed": int(time.time() - c.created),
                 "log": lines, "next": nxt})
@@ -2603,7 +2665,8 @@ class Handler(BaseHTTPRequestHandler):
             raise ValueError("Only http and https addresses can be cloned")
         if not urlparse(url).hostname:
             raise ValueError("That web address has no host name")
-        max_pages = parse_int(req.get("max_pages"), 20, 1, 1000, "Maximum pages")
+        full_site = req.get("full_site") is True
+        max_pages = FULL_SITE_MAX if full_site else parse_int(req.get("max_pages"), 20, 1, 1000, "Maximum pages")
         render = normalize_render(req.get("render"))
         page_workers = parse_int(req.get("page_workers"), None, 1, 6, "Parallel pages")
         delay_ms = parse_int(req.get("delay_ms"), None, 0, 10000, "Delay between pages")
@@ -2612,7 +2675,7 @@ class Handler(BaseHTTPRequestHandler):
                        root=workspace_root(folder), owner=folder, page_workers=page_workers, delay_ms=delay_ms,
                        respect_robots=req.get("respect_robots") is not False, user_agent=req.get("user_agent"),
                        headers=req.get("headers"), cookie=req.get("cookie"), refresh=req.get("refresh") is True,
-                       animations=req.get("animations") is not False,
+                       animations=req.get("animations") is not False, full_site=full_site,
                        carousels=None if req.get("carousels") is None else req.get("carousels") is True)
         except OSError as e:
             return send_json(self, {"error": f"Cannot create the output folder: {e}"}, 500)
