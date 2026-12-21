@@ -8,7 +8,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='3' y='3' width='18' height='18' rx='3' fill='none' stroke='%232149d6' stroke-width='2.5'/%3E%3Crect x='11' y='11' width='18' height='18' rx='3' fill='%232149d6'/%3E%3C/svg%3E">
 <script>
   // set the theme before first paint so there is no flash
-  try { var t = localStorage.getItem('cloner-theme'); if (t === 'dark') { document.documentElement.dataset.theme = 'dark'; } } catch (e) {}
+  try { var t = localStorage.getItem('cloner-theme'); if (t === 'dark' || (!t && window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches)) { document.documentElement.dataset.theme = 'dark'; } } catch (e) {}
 </script>
 <style>
   :root {
@@ -64,39 +64,6 @@
   .pill.warn { background: var(--bad-soft); color: var(--bad); }
   .libnote { padding: 0 14px 8px; margin: 0; }
 
-  /* top bar */
-  .bar { display: flex; align-items: center; gap: 14px; padding: 8px 16px; background: var(--panel); border-bottom: 1px solid var(--line); flex: none; }
-  .brand { display: flex; align-items: center; gap: 10px; font-size: 18px; font-weight: 700; }
-  .quick { flex: 1; display: flex; align-items: center; gap: 8px; min-width: 0; }
-  .quick #url { flex: 1; min-width: 120px; }
-  .maxbox { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink-3); white-space: nowrap; }
-  .maxbox input { width: 72px; }
-  .maxbox select { width: auto; height: 38px; padding: 0 8px; }
-  .toggle { display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; cursor: pointer; white-space: nowrap; }
-  .toggle input { width: 16px; height: 16px; accent-color: var(--cobalt); }
-
-  /* shell */
-  .shell { flex: 1; min-height: 0; display: grid; grid-template-columns: 320px minmax(0, 1fr); }
-  .rail { background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
-  .rail-head { padding: 12px 12px 8px; display: flex; gap: 8px; align-items: center; }
-  .rail-head .count { color: var(--ink-3); font-size: 13px; min-width: 1.5em; text-align: right; }
-  .sites { list-style: none; margin: 0; padding: 0 8px 8px; overflow: auto; flex: 1; display: flex; flex-direction: column; gap: 2px; }
-  .siterow { border: 1px solid transparent; border-radius: var(--r); }
-  .siterow:hover, .siterow:focus-within { background: var(--line-2); }
-  .siterow.sel { background: var(--raised); border-color: var(--line); }
-  .site { width: 100%; text-align: left; background: transparent; border: 0; padding: 8px 10px 4px; cursor: pointer; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 8px; }
-  .site .n { font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .site .m { font-size: 12.5px; color: var(--ink-3); grid-column: 1; }
-  .site .pill { grid-column: 2; grid-row: 1 / span 2; align-self: center; }
-  .acts { display: none; flex-wrap: wrap; gap: 4px 12px; padding: 0 10px 8px; }
-  .siterow:hover .acts, .siterow:focus-within .acts, .siterow.sel .acts { display: flex; }
-  @media (hover: none) { .acts { display: flex; } }
-  .acts a { font-size: 12.5px; color: var(--cobalt); }
-  .empty { color: var(--ink-3); font-size: 13.5px; padding: 6px 10px; }
-  .rail .hint { padding: 0 14px 10px; min-height: 1.5em; }
-
-  /* workspace */
-  .work { overflow: auto; padding: 18px 22px 22px; display: flex; flex-direction: column; gap: 16px; min-width: 0; }
   .card, .panel { background: var(--raised); border: 1px solid var(--line); border-radius: var(--r); }
   .card { padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; }
   .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
@@ -117,14 +84,6 @@
   .meta:empty { display: none; } .meta b { color: var(--ink); font-weight: 600; }
   .btn-row { display: flex; gap: 8px; flex-wrap: wrap; }
   .open { display: none; }
-
-  .start { margin: auto; max-width: 560px; text-align: center; padding: 24px 8px; }
-  .start h1 { font-size: 24px; margin-bottom: 6px; }
-  .start p { color: var(--ink-2); margin: 0 0 18px; }
-  .start ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; text-align: left; }
-  .start li { display: flex; gap: 12px; align-items: baseline; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r); background: var(--raised); }
-  .start li b { color: var(--cobalt); }
-  .start li span { color: var(--ink-2); font-size: 14px; }
 
   .phead { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
   .phead h1 { font-size: 20px; overflow-wrap: anywhere; }
@@ -149,20 +108,10 @@
   .opts label { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; cursor: pointer; }
   .opts input { width: 16px; height: 16px; accent-color: var(--cobalt); }
 
+
   /* options, report, compare */
   textarea { width: 100%; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--r); background: var(--raised); outline: none; resize: vertical; font: 13px/1.5 var(--mono); }
   textarea:focus-visible { border-color: var(--cobalt); box-shadow: 0 0 0 3px var(--cobalt-soft); outline: none; }
-  /* options popover: floats over the page instead of pushing it down */
-  .optpanel { position: fixed; top: 58px; right: 16px; z-index: 30; width: min(560px, calc(100vw - 24px)); max-height: calc(100vh - 76px); overflow: auto;
-              background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); padding: 12px 16px 14px; }
-  .opthead { display: flex; align-items: center; justify-content: space-between; }
-  .opthead h2 { font-size: 16px; }
-  .optgroup { border: 0; border-top: 1px solid var(--line); margin: 12px 0 0; padding: 12px 0 0; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
-  .optgroup legend { font-weight: 700; font-size: 13.5px; padding: 0 8px 0 0; color: var(--ink-2); }
-  .optrow { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-  .optsum { color: var(--ink-3); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 38ch; }
-  @media (max-width: 1100px) { .optsum { display: none; } }
-  @media (max-width: 560px) { .optpanel { left: 8px; right: 8px; width: auto; } .optrow { grid-template-columns: 1fr; } }
 
   /* project tabs */
   .ptabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); margin: 14px 0; overflow-x: auto; overflow-y: hidden; }
@@ -229,165 +178,221 @@
   .toast button { background: none; border: 0; cursor: pointer; color: var(--ink-3); font-size: 16px; line-height: 1; padding: 0 2px; }
   @keyframes rise { from { opacity: 0; transform: translateY(6px); } }
 
-  @media (max-width: 900px) {
-    body { overflow: auto; }
-    .bar { flex-wrap: wrap; } .quick { order: 3; flex-basis: 100%; flex-wrap: wrap; }
-    .shell { grid-template-columns: 1fr; }
-    .rail { border-right: 0; border-bottom: 1px solid var(--line); max-height: 38vh; }
-    .work { padding: 14px; overflow: visible; }
-    .drawer { position: sticky; bottom: 0; }
-    .toasts { bottom: 60px; right: 8px; }
-  }
-  @media (max-width: 480px) { .two { grid-template-columns: 1fr; } .maxbox span { display: none; } }
-  @media (prefers-reduced-motion: reduce) {
-    .dot.run, .toast { animation: none; } .ruler i, .frame { transition: none; }
-  }
-  /* Workspace hierarchy and narrow-screen controls */
-  .work { background: linear-gradient(155deg, var(--cobalt-soft), transparent 360px), var(--paper); }
-  .card, .panel { border-radius: 12px; box-shadow: 0 2px 8px rgba(14, 33, 55, .06); }
-  .card { padding: clamp(16px, 2vw, 26px); gap: 16px; }
-  .state { font-size: clamp(18px, 2vw, 24px); line-height: 1.25; }
-  .kpis { gap: 8px; }
-  .kpis div { background: var(--panel); border-radius: 8px; padding: 6px 12px; }
-  .kpis dd { font-variant-numeric: tabular-nums; }
+  /* ---------- top bar ---------- */
+  .bar { display: flex; align-items: center; gap: 20px; padding: 0 18px; height: 56px; background: var(--panel); border-bottom: 1px solid var(--line); flex: none; }
+  .brand { display: flex; align-items: center; gap: 10px; font-size: 18px; font-weight: 700; letter-spacing: -.035em; color: var(--ink); text-decoration: none; }
+  .topnav { display: flex; align-self: stretch; gap: 2px; }
+  .topnav a { display: flex; align-items: center; padding: 0 14px; color: var(--ink-3); font-weight: 600; text-decoration: none; box-shadow: inset 0 -2px 0 transparent; }
+  .topnav a:hover { color: var(--ink); background: var(--line-2); }
+  .topnav a[aria-current="page"] { color: var(--ink); box-shadow: inset 0 -2px 0 var(--cobalt); }
+  .bar .grow { flex: 1; }
+  .iconbtn { width: 38px; height: 38px; display: inline-grid; place-items: center; border: 1px solid var(--line); background: transparent; border-radius: var(--r); cursor: pointer; color: var(--ink-2); }
+  .iconbtn:hover { background: var(--line-2); color: var(--ink); }
+  .iconbtn .i-sun { display: none; }
+  html[data-theme="dark"] .iconbtn .i-sun { display: block; }
+  html[data-theme="dark"] .iconbtn .i-moon { display: none; }
+
+  /* ---------- library: rail ---------- */
+  .page { flex: 1; min-height: 0; }
+  .shell { display: grid; grid-template-columns: 340px minmax(0, 1fr); }
+  .rail { background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
+  .rail-top { padding: 16px 14px 10px; display: flex; flex-direction: column; gap: 10px; }
+  .rail-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .rail-title h2 { font-size: 19px; letter-spacing: -.025em; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { height: 28px; padding: 0 11px; border: 1px solid var(--line); border-radius: 99px; background: transparent; color: var(--ink-2); font-size: 13px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+  .chip:hover { background: var(--line-2); }
+  .chip[aria-pressed="true"] { background: var(--cobalt-soft); color: var(--cobalt); border-color: transparent; font-weight: 600; }
+  .chip i { font-style: normal; font-size: 12px; opacity: .85; font-variant-numeric: tabular-nums; }
+  .sortrow { display: flex; align-items: center; gap: 8px; }
+  .sortrow select { width: auto; height: 32px; font-size: 13px; padding: 0 8px; }
+  .count { color: var(--ink-3); font-size: 13px; margin-left: auto; }
+  .sites { list-style: none; margin: 0; padding: 0 8px 8px; overflow: auto; flex: 1; display: flex; flex-direction: column; gap: 3px; }
+  .siterow { border: 1px solid transparent; border-radius: 10px; }
+  .siterow:hover, .siterow:focus-within { background: var(--line-2); }
   .siterow.sel { background: var(--cobalt-soft); box-shadow: inset 3px 0 var(--cobalt); }
-  .empty { margin: 8px 0; padding: 16px; border: 1px dashed var(--line); border-radius: 8px; }
-  @media (max-width: 560px) {
-    .quick #url { flex-basis: 100%; }
-    .quick .btn, .quick #url { min-height: 44px; }
-  }
-  .library-title { font-size: 18px; letter-spacing: -.025em; padding: 16px 14px 0; }
-  .siterow { margin-bottom: 3px; }
-  .site { padding-block: 10px 6px; }
-  .brand { letter-spacing: -.035em; }
-  .bar .brand { margin-right: auto; }
-  .work { background: radial-gradient(ellipse at 50% 35%, var(--cobalt-soft), transparent 68%), var(--paper); }
-  .work:has(> .start:not([hidden])) { padding: 0; }
-  .start { width: 100%; max-width: none; margin: 0; flex: 1; padding: clamp(16px, 2vw, 28px);
-    text-align: left; background: var(--raised); border: 1px solid var(--line);
-    border: 0; border-radius: 0; box-shadow: none; }
-  .start::before { content: ""; display: block; width: 30px; height: 26px; border: 2px solid var(--cobalt);
-    border-radius: 5px; box-shadow: 7px 7px 0 var(--cobalt-soft); margin-bottom: 26px; }
-  .start h1 { font: 650 clamp(20px, 2vw, 24px)/1.2 "Segoe UI", sans-serif; letter-spacing: -.04em; }
-  .start p { margin: 12px 0 24px; }
-  .start .quick { display: flex; flex-wrap: wrap; }
-  .start .quick input, .start .quick button { height: 44px; }
-  #cloneCard { width: min(100%, 760px); margin-inline: auto; gap: 18px; }
-  #cloneCard .ruler { height: 6px; border-radius: 99px; overflow: hidden; background: var(--line-2); }
+  .site { width: 100%; text-align: left; background: transparent; border: 0; padding: 8px 10px 8px 12px; cursor: pointer; display: grid; grid-template-columns: 76px minmax(0, 1fr) auto; gap: 2px 12px; align-items: center; border-radius: 10px; }
+  .thumb { grid-row: 1 / span 2; width: 76px; height: 52px; border-radius: 6px; background: var(--line-2); border: 1px solid var(--line); overflow: hidden; display: grid; place-items: center; font-weight: 700; font-size: 20px; color: var(--cobalt); }
+  .thumb img { width: 100%; height: 100%; object-fit: cover; object-position: top; display: block; }
+  .site .n { font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; align-self: end; }
+  .site .m { font-size: 12.5px; color: var(--ink-3); grid-column: 2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; align-self: start; }
+  .site .pill { grid-column: 3; grid-row: 1 / span 2; align-self: center; }
+  .acts { display: none; flex-wrap: wrap; gap: 4px 12px; padding: 0 12px 8px 100px; }
+  .siterow:hover .acts, .siterow:focus-within .acts, .siterow.sel .acts { display: flex; }
+  @media (hover: none) { .acts { display: flex; } }
+  .acts a { font-size: 12.5px; color: var(--cobalt); }
+  .empty { color: var(--ink-2); font-size: 13.5px; margin: 8px 0; padding: 16px; border: 1px dashed var(--line); border-radius: 10px; }
+  .rail .hint { padding: 0 14px 10px; min-height: 1.5em; }
+  .rail-top .hint { padding: 0; min-height: 0; }
+
+  /* ---------- library: work area ---------- */
+  .work { overflow: auto; padding: 22px 26px 26px; display: flex; flex-direction: column; gap: 14px; min-width: 0; background: var(--paper); }
+  .card, .panel { border-radius: 12px; box-shadow: 0 1px 6px rgba(14, 33, 55, .06); }
+  .libempty { margin: auto; max-width: 460px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 24px; }
+  .libempty h2 { font-size: 22px; letter-spacing: -.03em; }
+  .libempty p { margin: 0 0 8px; color: var(--ink-2); }
+  .libempty svg { color: var(--cobalt); margin-bottom: 6px; }
+
+  .phead { align-items: flex-start; gap: 16px; }
+  .ptitle { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 4px; }
+  .trow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .phead h1 { font-size: 24px; letter-spacing: -.03em; }
+  .psub { margin: 0; font-size: 13.5px; color: var(--ink-3); overflow-wrap: anywhere; }
+  .psub a { color: var(--ink-2); }
+  .phead .actions { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+  .menu { position: relative; }
+  .menu > summary { list-style: none; cursor: pointer; width: 36px; padding: 0; font-size: 18px; letter-spacing: 1px; }
+  .menu > summary::-webkit-details-marker { display: none; }
+  .menupop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 15; min-width: 200px; background: var(--raised); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); padding: 6px; }
+  .menuitem { width: 100%; text-align: left; background: transparent; border: 0; padding: 8px 10px; border-radius: 6px; cursor: pointer; font-size: 14px; }
+  .menuitem:hover { background: var(--line-2); }
+  .menuitem.danger { color: var(--bad); }
+  .menuitem.danger:hover { background: var(--bad-soft); }
+
+  /* preview in a device frame */
+  .stage { padding: 18px; background: var(--line-2); display: flex; justify-content: center; }
+  .device { width: 100%; max-width: 100%; transition: width .25s ease; background: #fff; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; box-shadow: var(--shadow); display: flex; flex-direction: column; }
+  .device .chrome { height: 32px; display: flex; align-items: center; gap: 6px; padding: 0 12px; background: var(--panel); border-bottom: 1px solid var(--line); font-size: 12px; color: var(--ink-3); flex: none; }
+  .device .chrome i { width: 10px; height: 10px; border-radius: 50%; background: var(--line); }
+  .device .chrome .addr { margin-left: 8px; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: var(--raised); border-radius: 99px; padding: 2px 12px; }
+  .device[data-kind="tablet"] { border-radius: 22px; border: 9px solid #1b2430; }
+  .device[data-kind="mobile"] { border-radius: 30px; border: 9px solid #1b2430; }
+  .device[data-kind="tablet"] .chrome, .device[data-kind="mobile"] .chrome { display: none; }
+  .frame { width: 100%; height: clamp(440px, calc(100vh - 360px), 980px); min-height: 0; border: 0; border-radius: 0; display: block; background: #fff; transition: none; }
+
+  /* ---------- new clone page ---------- */
+  .newpage { flex: 1; overflow: auto; padding: 28px 32px 48px; background: var(--paper); }
+  .newwrap { width: 100%; display: flex; flex-direction: column; gap: 22px; }
+  .newwrap .choices:not(.cols) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  @media (max-width: 900px) { .newwrap .choices:not(.cols) { grid-template-columns: 1fr; } }
+  .newhead h1 { font-size: 30px; letter-spacing: -.04em; line-height: 1.15; }
+  .newhead p { margin: 8px 0 0; color: var(--ink-2); max-width: 62ch; }
+  .fcard { background: var(--raised); border: 1px solid var(--line); border-radius: 14px; padding: 24px; display: flex; flex-direction: column; gap: 26px; box-shadow: 0 1px 6px rgba(14, 33, 55, .06); }
+  .fsec { display: flex; flex-direction: column; gap: 9px; min-width: 0; }
+  .flabel { font-weight: 700; font-size: 14px; }
+  .flabel .opt { font-weight: 400; color: var(--ink-3); }
+  #url { height: 52px; font-size: 16px; padding: 0 16px; border-radius: 10px; }
+  .choices { display: grid; gap: 8px; }
+  .choices.cols { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .choice { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 2px 10px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; background: var(--raised); align-content: start; }
+  .choice:hover { border-color: var(--ink-3); }
+  .choice:has(input[type=radio]:checked) { border-color: var(--cobalt); background: var(--cobalt-soft); }
+  .choice:has(input[type=radio]:focus-visible) { outline: 2px solid var(--cobalt); outline-offset: 2px; }
+  .choice > input[type=radio] { grid-row: 1 / span 2; margin: 3px 0 0; width: 16px; height: 16px; accent-color: var(--cobalt); }
+  .choice .ct { font-weight: 600; display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+  .choice .cd { color: var(--ink-2); font-size: 13.5px; grid-column: 2; }
+  .choice .tag { font-size: 11.5px; font-weight: 600; padding: 1px 7px; border-radius: 99px; background: var(--ok-soft); color: var(--ok); margin-left: 4px; }
+  .choice .ct input[type=number] { width: 78px; height: 30px; margin: 0 4px; padding: 0 8px; }
+  .adv2 { border: 1px solid var(--line); border-radius: 10px; }
+  .adv2 > summary { cursor: pointer; padding: 11px 14px; font-weight: 600; font-size: 14px; }
+  .adv2 .advbody { padding: 4px 14px 16px; gap: 14px; }
+  .adv2 .optrow { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .adv2 h3 { font-size: 13px; color: var(--ink-2); margin-top: 4px; }
+  .factions { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+  .btn.lg { height: 50px; padding: 0 30px; font-size: 16px; border-radius: 10px; }
+  #goHint { color: var(--ink-3); font-size: 13.5px; }
+  #cloneCard { gap: 18px; padding: 24px; }
+  #cloneCard .runurl { margin: 0; font-size: 14px; color: var(--ink-2); overflow-wrap: anywhere; }
+  #cloneCard .ruler { height: 8px; border-radius: 99px; overflow: hidden; background: var(--line-2); }
   #cloneCard .ruler i { background: var(--cobalt); border-radius: inherit; }
   #cloneCard .ruler.done i { background: var(--ok); }
   #cloneCard .ruler::before, #cloneCard .ruler i::after { content: none; }
-  #cloneCard .kpis { gap: 12px 28px; }
+  #cloneCard .kpis { gap: 12px 32px; }
   #cloneCard .kpis div { background: transparent; padding: 0; }
+  #cloneCard .kpis dd { font-size: 22px; }
   #cloneCard .bad:not(:has(.has)) { display: none; }
   .clone-details { border-top: 1px solid var(--line-2); padding-top: 12px; font-size: 13px; color: var(--ink-2); }
   .clone-details summary { cursor: pointer; width: fit-content; }
   .clone-details[open] .meta { margin-top: 10px; }
-  body:has(#go:disabled) .bar .quick { display: none; }
-  .start-config { display: flex; align-items: end; justify-content: space-between; gap: 12px; margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line-2); }
-  .start-config .field { width: 130px; }
-  .start .optpanel { position: static; width: 100%; max-height: none; overflow: visible; text-align: left; margin-top: 14px; padding: 0; border: 0; box-shadow: none; background: transparent; }
-  .start .optpanel p { margin: 0; }
-  .start:has(.optpanel:not([hidden])) { margin-block: 0 auto; }
+
+  /* ---------- status bar ---------- */
+  .drawer .dbar { min-height: 54px; padding: 8px 18px; gap: 12px; }
+  .dbar .sum { font-size: 14.5px; font-weight: 600; }
+  .sumrun { display: inline-flex; align-items: center; gap: 10px; }
+  .minibar { width: 170px; height: 6px; border-radius: 99px; background: var(--line-2); overflow: hidden; }
+  .minibar i { display: block; height: 100%; width: 0; background: var(--cobalt); transition: width .4s ease; }
+
+  /* ---------- small screens ---------- */
+  @media (max-width: 900px) {
+    body { overflow: auto; }
+    .bar { gap: 8px; padding: 0 10px; } .brand span { display: none; }
+    .shell { grid-template-columns: 1fr; }
+    .rail { border-right: 0; border-bottom: 1px solid var(--line); max-height: 46vh; }
+    .work { padding: 14px; overflow: visible; }
+    .drawer { position: sticky; bottom: 0; }
+    .toasts { bottom: 66px; right: 8px; }
+    .choices.cols { grid-template-columns: 1fr; }
+    .newpage { padding: 22px 12px 40px; overflow: visible; }
+    .fcard { padding: 16px; }
+    .minibar { display: none; }
+    .frame { height: 70vh; }
+    .phead .actions { margin-left: 0; }
+  }
+  @media (max-width: 480px) { .two, .adv2 .optrow { grid-template-columns: 1fr; } }
+  @media (prefers-reduced-motion: reduce) {
+    .dot.run, .toast { animation: none; } .ruler i, .device, .minibar i { transition: none; }
+  }
 </style>
 </head>
 <body>
 <header class="bar">
-  <div class="brand">
-    <svg width="24" height="24" viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3" fill="none" stroke="var(--cobalt)" stroke-width="2.5"/><rect x="11" y="11" width="18" height="18" rx="3" fill="var(--cobalt)"/></svg>
-    Cloner
-  </div>
-  <div class="quick" id="cloneControls" role="group" aria-label="Clone a website">
-    <label class="sr" for="url">Website address</label>
-    <input id="url" type="url" inputmode="url" placeholder="Website URL" autocomplete="off" spellcheck="false">
-    <button class="btn" id="go" type="button">Clone</button>
-
-  </div>
-  
-  <button class="btn quiet sm" id="optsToggle" type="button" aria-expanded="false" aria-controls="opts" title="Pages, JavaScript, politeness and login">Options</button>
-  <button class="btn quiet sm" id="theme" type="button" aria-pressed="false" title="Switch to the dark theme">Dark</button>
+  <a class="brand" href="#/" aria-label="Cloner, site library">
+    <svg width="26" height="26" viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3" fill="none" stroke="var(--cobalt)" stroke-width="2.5"/><rect x="11" y="11" width="18" height="18" rx="3" fill="var(--cobalt)"/></svg>
+    <span>Cloner</span>
+  </a>
+  <nav class="topnav" aria-label="Main">
+    <a href="#/" id="navLib" aria-current="page">Library</a>
+    <a href="#/new" id="navNew" aria-current="false">New clone</a>
+  </nav>
+  <span class="grow"></span>
+  <button class="iconbtn" id="theme" type="button" aria-pressed="false" aria-label="Switch to the dark theme" title="Switch to the dark theme">
+    <svg class="i-moon" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.2A8.5 8.5 0 0 1 9.8 3.5a8.5 8.5 0 1 0 10.7 10.7z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
+    <svg class="i-sun" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+  </button>
 </header>
 
-<section class="optpanel" id="opts" role="dialog" aria-label="Clone options" hidden>
-  <div class="opthead"><h2>Clone options</h2><button class="btn quiet sm" id="optsClose" type="button" aria-label="Close options">Close</button></div>
-
-  <fieldset class="optgroup"><legend>Basics</legend>
-    <div class="optrow">
-      <div class="field" id="pageLimit"><label for="max">Maximum pages</label><input id="max" type="number" value="20" min="1" max="1000" step="1"></div>
-      <div class="field"><label for="render">How to copy</label>
-        <select id="render"><option value="always">Exact (browser)</option><option value="auto">Auto</option><option value="never">Fast (no browser)</option></select></div>
-    </div>
-    <label class="toggle" title="Copies every page of the site: follows all its links and reads its sitemap. There is no page count, so a big site takes a long time."><input type="checkbox" id="oFull"><span>Clone the whole website</span></label>
-    <p class="hint" id="fullHint" hidden>Every page that links from the site, plus every page its sitemap lists, is copied as it is. The page count is ignored. A big site can take hours, so keep Exact mode for the best copy and use Stop if it runs too long.</p>
-    <p class="hint">Exact opens every page in a headless browser and waits until it is fully built, so text that scripts fill in later is not missed. It is the slowest and the most faithful. Auto only uses the browser for pages that run scripts. Fast never does, and can miss anything a script adds.</p>
-    <label class="toggle" title="Copies the fade-in and slide-in effects that play as you scroll, and makes sliders work again (dots, arrows and automatic advance), so nothing stays invisible or frozen in the clone"><input type="checkbox" id="oAnim" checked><span>Copy animations and sliders</span></label>
-    <label class="toggle" title="Keep the page's own scripts so menus and tabs keep working offline. Some sites may redraw or break."><input type="checkbox" id="keep"><span>Keep scripts</span></label>
-    <p class="hint">Keeping scripts makes menus and tabs work offline but some sites redraw or break, and it turns off the copying of animations and sliders (the page runs its own).</p>
-  </fieldset>
-
-  <fieldset class="optgroup"><legend>Politeness</legend>
-    <div class="optrow">
-      <div class="field"><label for="oWorkers">Pages at once</label><input id="oWorkers" type="number" min="1" max="6" step="1" value="3"></div>
-      <div class="field"><label for="oDelay">Delay between pages (ms)</label><input id="oDelay" type="number" min="0" max="10000" step="50" value="200"></div>
-    </div>
-    <label class="toggle" title="Skip pages that the site's robots.txt asks crawlers not to copy"><input type="checkbox" id="oRobots" checked><span>Respect robots.txt</span></label>
-    <p class="hint">Also honours its Crawl-delay. Turn off only for sites you are allowed to copy.</p>
-    <div class="field"><label for="oUa">User agent</label><input id="oUa" type="text" maxlength="300" placeholder="Leave empty to use Cloner's own" autocomplete="off" spellcheck="false"></div>
-  </fieldset>
-
-  <fieldset class="optgroup"><legend>Login</legend>
-    <div class="field"><label for="oCookie">Login cookie</label><input id="oCookie" type="password" autocomplete="off" spellcheck="false" placeholder="session=abc123; other=value"></div>
-    <div class="field"><label for="oHeaders">Extra headers</label><textarea id="oHeaders" rows="3" spellcheck="false" placeholder="Authorization: Bearer your-token&#10;X-Api-Key: value"></textarea></div>
-    <p class="hint">Sent only to the site you clone and kept in memory while the clone runs. Never saved, so paste them again when you refresh.</p>
-  </fieldset>
-</section>
-
-<div class="shell">
+<!-- ============ Page: library ============ -->
+<div class="shell page" id="pageLibrary">
   <aside class="rail" aria-label="Cloned sites">
-    <h2 class="library-title">Site library</h2>
-    <p class="hint libnote" id="libNote" hidden></p>
-    <div class="rail-head">
+    <div class="rail-top">
+      <div class="rail-title"><h2>Library</h2><a class="btn sm" href="#/new">+ New clone</a></div>
+      <p class="hint" id="libNote" hidden></p>
       <label class="sr" for="siteSearch">Search cloned sites</label>
-      <input id="siteSearch" type="search" placeholder="Search sites" autocomplete="off">
-      <span class="count" id="libCount"></span>
+      <input id="siteSearch" type="search" placeholder="Search sites   ( press / )" autocomplete="off">
+      <div class="chips" id="libChips" role="group" aria-label="Show">
+        <button class="chip" type="button" data-f="all" aria-pressed="true">All <i id="cnt-all"></i></button>
+        <button class="chip" type="button" data-f="busy" aria-pressed="false">Cloning <i id="cnt-busy"></i></button>
+        <button class="chip" type="button" data-f="issues" aria-pressed="false" title="Stopped early, failed, or finished with errors">Needs a look <i id="cnt-issues"></i></button>
+        <button class="chip" type="button" data-f="cms" aria-pressed="false">CMS <i id="cnt-cms"></i></button>
+      </div>
+      <div class="sortrow">
+        <label class="sr" for="siteSort">Sort sites</label>
+        <select id="siteSort"><option value="new">Newest first</option><option value="name">Name</option><option value="pages">Most pages</option></select>
+        <span class="count" id="libCount"></span>
+      </div>
     </div>
     <ul class="sites" id="sites"></ul>
     <p class="hint" id="libMsg" role="status" aria-live="polite"></p>
   </aside>
 
   <main class="work" id="work">
-    <section class="start" id="quickstart" aria-labelledby="qsTitle">
-      <h1 id="qsTitle">Clone your first site</h1>
-      <p>Create a local copy you can preview and turn into an editable CMS.</p>
-      <div class="start-config" id="startConfig"></div>
+    <section class="libempty" id="libEmpty" hidden>
+      <svg width="44" height="44" viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><rect x="11" y="11" width="18" height="18" rx="3" fill="currentColor" opacity=".25"/></svg>
+      <h2 id="leTitle">Your library is empty</h2>
+      <p id="leText">Paste a website address and Cloner saves a copy here that you can preview, compare with the original and turn into a CMS. For example: <b>example.com</b></p>
+      <a class="btn lg" href="#/new">Clone a website</a>
     </section>
-
-    <section class="card" id="cloneCard" aria-label="Clone progress" hidden>
-      <div class="row">
-        <div class="state" role="status" aria-live="polite" aria-atomic="true"><span class="dot" id="dot"></span><span class="t" id="statusText">Ready to clone</span></div>
-        <div class="btn-row">
-    <button class="btn danger sm" id="stopClone" type="button" hidden>Stop clone</button>
-          <a id="view" class="btn sm open" target="_blank" rel="noopener noreferrer">Open clone</a>
-          <button class="btn quiet sm" id="dismiss" type="button" hidden>Dismiss</button>
-        </div>
-      </div>
-      <div class="ruler" id="ruler" role="progressbar" aria-label="Pages cloned" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="bar"></i></div>
-      <dl class="kpis">
-        <div><dt>Pages</dt><dd id="sPages">0</dd></div>
-        <div><dt>Files</dt><dd id="sAssets">0</dd></div>
-        <div class="bad"><dt>Errors</dt><dd id="sErr">0</dd></div>
-        <div><dt>Elapsed</dt><dd id="sTime">0s</dd></div>
-      </dl>
-      <details class="clone-details"><summary>Transfer details</summary><div class="meta"><div id="current"></div><div id="folder"></div></div></details>
-    </section>
-
     <section id="project" hidden aria-label="Selected site">
       <div class="phead">
-        <h1 id="pTitle"></h1><span class="pill" id="pPill"></span>
-        <div class="btn-row">
-          <button class="linkbtn" id="refresh" type="button" title="Copy the site again with the same settings">Refresh</button>
-          <a id="dl" class="linkbtn" download>Download ZIP</a>
-          <button class="linkbtn danger" id="delSite" type="button">Delete</button>
+        <div class="ptitle">
+          <div class="trow"><h1 id="pTitle"></h1><span class="pill" id="pPill"></span></div>
+          <p class="psub" id="pSub"></p>
+        </div>
+        <div class="actions">
+          <a id="dl" class="btn sm" download>Download ZIP</a>
+          <button class="btn quiet sm" id="refresh" type="button" title="Copy the site again with the same settings">Refresh</button>
+          <details class="menu" id="moreMenu"><summary class="btn quiet sm" aria-label="More actions" title="More actions">&#8943;</summary>
+            <div class="menupop"><button class="menuitem danger" id="delSite" type="button">Delete this clone…</button></div></details>
         </div>
       </div>
       <p class="hint" id="pNote" role="status" hidden></p>
@@ -403,14 +408,14 @@
         <div class="ptop">
           <h2>Live preview</h2>
           <div class="seg" id="vp" role="group" aria-label="Preview width">
-            <button type="button" data-w="100%" aria-pressed="true">Desktop</button>
-            <button type="button" data-w="768px" aria-pressed="false">Tablet</button>
-            <button type="button" data-w="390px" aria-pressed="false">Mobile</button>
+            <button type="button" data-w="100%" data-kind="desktop" aria-pressed="true">Desktop</button>
+            <button type="button" data-w="786px" data-kind="tablet" aria-pressed="false">Tablet</button>
+            <button type="button" data-w="408px" data-kind="mobile" aria-pressed="false">Mobile</button>
           </div>
           <button class="btn quiet sm" id="reload" type="button">Reload preview</button>
           <a class="btn quiet sm" id="newtab" target="_blank" rel="noopener noreferrer">Open in new tab</a>
         </div>
-        <div class="stage"><iframe class="frame" id="frame" title="Preview of the cloned site" sandbox="allow-scripts allow-forms allow-popups allow-modals" referrerpolicy="no-referrer"></iframe></div>
+        <div class="stage"><div class="device" id="device" data-kind="desktop"><div class="chrome"><i></i><i></i><i></i><span class="addr" id="addr"></span></div><iframe class="frame" id="frame" title="Preview of the cloned site" sandbox="allow-scripts allow-forms allow-popups allow-modals" referrerpolicy="no-referrer"></iframe></div></div>
       </div>
 
       <div class="panel" id="comparePanel" data-ptab="compare" role="tabpanel" aria-labelledby="ptab-compare" hidden>
@@ -490,11 +495,108 @@
   </main>
 </div>
 
+<!-- ============ Page: new clone ============ -->
+<main class="newpage" id="pageNew" hidden>
+  <div class="newwrap">
+    <header class="newhead">
+      <h1>New clone</h1>
+      <p>Copy a website into the shared library. Everyone on the team can then preview it, compare it with the original and turn it into an editable CMS.</p>
+    </header>
+
+    <div class="fcard" id="cloneForm" role="group" aria-label="Clone settings">
+      <div class="fsec">
+        <label class="flabel" for="url">Website address</label>
+        <input id="url" type="url" inputmode="url" placeholder="https://example.com" autocomplete="off" spellcheck="false">
+      </div>
+
+      <div class="fsec">
+        <div class="flabel" id="scopeLabel">What to copy</div>
+        <div class="choices" role="radiogroup" aria-labelledby="scopeLabel">
+          <label class="choice"><input type="radio" name="scope" value="one"><span class="ct">This page only</span><span class="cd">Just the address above, with its images, fonts and styles.</span></label>
+          <label class="choice"><input type="radio" name="scope" value="n" checked><span class="ct">Up to <input id="max" type="number" value="20" min="1" max="1000" step="1" aria-label="Maximum pages"> pages</span><span class="cd">Starts at the address and follows its links until the limit.</span></label>
+          <label class="choice"><input type="radio" name="scope" value="full"><span class="ct">Whole website</span><span class="cd">Every page it links to and every page its sitemap lists, as they are. A big site can take hours. You can stop it at any time.</span></label>
+        </div>
+      </div>
+
+      <div class="fsec">
+        <div class="flabel" id="renderLabel">How to copy</div>
+        <div class="choices cols" role="radiogroup" aria-labelledby="renderLabel">
+          <label class="choice"><input type="radio" name="render" value="always" checked><span class="ct">Exact <span class="tag">Best copy</span></span><span class="cd">Opens every page in a browser and waits until it is fully built. Slowest, most faithful.</span></label>
+          <label class="choice"><input type="radio" name="render" value="auto"><span class="ct">Auto</span><span class="cd">Uses the browser only for pages that run scripts.</span></label>
+          <label class="choice"><input type="radio" name="render" value="never"><span class="ct">Fast</span><span class="cd">No browser. Quick, but misses anything a script adds later.</span></label>
+        </div>
+      </div>
+
+      <div class="fsec">
+        <label class="toggle" title="Copies the fade-in and slide-in effects that play as you scroll, and makes sliders work again (dots, arrows and automatic advance)"><input type="checkbox" id="oAnim" checked><span>Copy animations and sliders</span></label>
+        <p class="hint">Scroll effects play again and sliders keep their dots, arrows and automatic advance.</p>
+        <details class="adv2" id="advanced">
+          <summary>More settings</summary>
+          <div class="advbody">
+            <label class="toggle" title="Keep the page's own scripts so menus and tabs keep working offline. Some sites may redraw or break."><input type="checkbox" id="keep"><span>Keep the page's own scripts</span></label>
+            <p class="hint">Menus and tabs keep working offline, but some sites redraw or break, and animations and sliders are no longer copied (the page runs its own).</p>
+            <h3>Politeness</h3>
+            <div class="optrow">
+              <div class="field"><label for="oWorkers">Pages at once</label><input id="oWorkers" type="number" min="1" max="6" step="1" value="3"></div>
+              <div class="field"><label for="oDelay">Delay between pages (ms)</label><input id="oDelay" type="number" min="0" max="10000" step="50" value="200"></div>
+            </div>
+            <label class="toggle" title="Skip pages that the site's robots.txt asks crawlers not to copy"><input type="checkbox" id="oRobots" checked><span>Respect robots.txt</span></label>
+            <p class="hint">Also honours its Crawl-delay. Turn off only for sites you are allowed to copy.</p>
+            <div class="field"><label for="oUa">User agent</label><input id="oUa" type="text" maxlength="300" placeholder="Leave empty to use Cloner's own" autocomplete="off" spellcheck="false"></div>
+            <h3>Login</h3>
+            <div class="field"><label for="oCookie">Login cookie</label><input id="oCookie" type="password" autocomplete="off" spellcheck="false" placeholder="session=abc123; other=value"></div>
+            <div class="field"><label for="oHeaders">Extra headers</label><textarea id="oHeaders" rows="3" spellcheck="false" placeholder="Authorization: Bearer your-token&#10;X-Api-Key: value"></textarea></div>
+            <p class="hint">Sent only to the site you clone and kept in memory while the clone runs. Never saved, so paste them again when you refresh.</p>
+          </div>
+        </details>
+      </div>
+
+      <div class="fsec">
+        <label class="flabel" for="oBy">Your name <span class="opt">(optional)</span></label>
+        <input id="oBy" type="text" maxlength="40" placeholder="So the team can see who made this copy" autocomplete="name" spellcheck="false">
+      </div>
+
+      <div class="factions">
+        <button class="btn lg" id="go" type="button">Start cloning</button>
+        <span id="goHint"></span>
+      </div>
+    </div>
+
+    <section class="card" id="cloneCard" aria-label="Clone progress" hidden>
+      <div class="row">
+        <div class="state" role="status" aria-live="polite" aria-atomic="true"><span class="dot" id="dot"></span><span class="t" id="statusText">Ready to clone</span></div>
+        <div class="btn-row">
+          <button class="btn danger sm" id="stopClone" type="button" hidden>Stop clone</button>
+        </div>
+      </div>
+      <p class="runurl" id="runUrl"></p>
+      <div class="ruler" id="ruler" role="progressbar" aria-label="Pages cloned" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="bar"></i></div>
+      <dl class="kpis">
+        <div><dt>Pages</dt><dd id="sPages">0</dd></div>
+        <div><dt>Files</dt><dd id="sAssets">0</dd></div>
+        <div class="bad"><dt>Errors</dt><dd id="sErr">0</dd></div>
+        <div><dt>Elapsed</dt><dd id="sTime">0s</dd></div>
+      </dl>
+      <details class="clone-details"><summary>Transfer details</summary><div class="meta"><div id="current"></div><div id="folder"></div></div></details>
+      <div class="btn-row">
+        <button class="btn" id="openLib" type="button" hidden>Open in library</button>
+        <a id="view" class="btn quiet open" target="_blank" rel="noopener noreferrer">Open the copy in a new tab</a>
+        <button class="btn quiet" id="dismiss" type="button" hidden>Clone another</button>
+      </div>
+    </section>
+  </div>
+</main>
+
 <section class="drawer" aria-label="Activity and build output">
   <div class="dgrip" id="grip" role="separator" aria-orientation="horizontal" aria-label="Resize the log panel (drag, or use the arrow keys)" aria-valuemin="120" aria-valuenow="180" tabindex="0" hidden></div>
   <div class="dbar">
     <span class="dot" id="sumDot"></span>
     <span class="sum" id="sumText" role="status" aria-live="polite">Idle</span>
+    <span class="sumrun" id="sumRun" hidden>
+      <span class="minibar" aria-hidden="true"><i id="sumBar"></i></span>
+      <a class="btn quiet sm" id="sumView" href="#/new">View</a>
+      <button class="btn danger sm" id="sumStop" type="button">Stop</button>
+    </span>
     <button class="btn quiet sm" id="logToggle" type="button" aria-expanded="false" aria-controls="logPanel">Logs</button>
   </div>
   <div class="dpanel" id="logPanel" hidden>
@@ -589,9 +691,10 @@ function applyTheme(theme) {
   const dark = theme === 'dark';
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
   document.querySelector('meta[name=color-scheme]').content = dark ? 'dark' : 'light';
-  $('theme').textContent = dark ? 'Light' : 'Dark';
+  const label = dark ? 'Switch to the light theme' : 'Switch to the dark theme';
   $('theme').setAttribute('aria-pressed', dark);
-  $('theme').title = dark ? 'Switch to the light theme' : 'Switch to the dark theme';
+  $('theme').setAttribute('aria-label', label);
+  $('theme').title = label;
 }
 $('theme').onclick = () => {
   const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
@@ -599,6 +702,7 @@ $('theme').onclick = () => {
   try { localStorage.setItem('cloner-theme', next); } catch (e) { /* storage blocked: the choice just lasts for this visit */ }
 };
 applyTheme(document.documentElement.dataset.theme);
+
 
 /* ---------- Bottom drawer ---------- */
 let drawerManual = false;   // true once the user opened or switched the log themselves; then it is left alone
@@ -658,15 +762,28 @@ document.querySelector('.dtabs').addEventListener('keydown', e => {
 });
 document.addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
-  if (!$('opts').hidden) { setOptions(false); $('optsToggle').focus(); return; }   // the options popover closes first
+  if ($('moreMenu').open) { $('moreMenu').open = false; return; }
   if (!$('logPanel').hidden) { drawerManual = false; setDrawer(false); $('logToggle').focus(); }
+});
+// shortcuts: "/" jumps to the search box, "n" opens the New clone page
+document.addEventListener('keydown', e => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const t = e.target, tag = (t.tagName || '').toLowerCase();
+  if (tag === 'input' || tag === 'textarea' || tag === 'select' || t.isContentEditable) return;
+  if (e.key === '/' && !isNewRoute()) { e.preventDefault(); $('siteSearch').focus(); }
+  else if (e.key === 'n') { e.preventDefault(); location.hash = '#/new'; }
 });
 
 function renderSummary() {
   let text = lastMsg.text || 'Idle', kind = lastMsg.kind;
-  if (clone.phase === 'running') { text = 'Clone running'; kind = 'run'; }
-  else if (build && build.running) { text = `${build.site}: ${build.text || 'Building CMS…'}`; kind = 'run'; }
+  const running = clone.phase === 'running';
+  if (running) {
+    text = clone.max ? `Cloning ${clone.site || 'site'}: ${clone.pages} of ${clone.max} pages` : 'Starting the clone…'; kind = 'run';
+  } else if (build && build.running) { text = `${build.site}: ${build.text || 'Building CMS…'}`; kind = 'run'; }
   $('sumText').textContent = text; $('sumDot').className = 'dot ' + (kind || '');
+  $('sumRun').hidden = !running;
+  $('sumView').hidden = isNewRoute();
+  if (running) $('sumBar').style.width = (clone.max ? Math.min(100, 100 * clone.pages / clone.max) : 0) + '%';
 }
 
 /* ---------- Clone ---------- */
@@ -715,32 +832,50 @@ function setFilter(f) {
 }
 $('chips').onclick = e => { const b = e.target.closest('.filter'); if (b) setFilter(b.dataset.f); };
 
+/* ---------- Routing: #/ = library, #/site/NAME = one site, #/new = the clone page ---------- */
+const isNewRoute = () => /^#\/new\b/.test(location.hash);
+function hashSite() {
+  const m = location.hash.match(/^#\/site\/(.+)$/);
+  try { return m ? decodeURIComponent(m[1]) : null; } catch (e) { return null; }
+}
+function syncHash() {   // keep the address in step with the selected site, so it can be shared
+  if (isNewRoute()) return;
+  const h = selected ? '#/site/' + encodeURIComponent(selected) : '#/';
+  if (location.hash !== h) history.replaceState(null, '', h);
+}
+function route() {
+  const n = isNewRoute();
+  $('pageNew').hidden = !n; $('pageLibrary').hidden = n;
+  $('navLib').setAttribute('aria-current', n ? 'false' : 'page'); $('navNew').setAttribute('aria-current', n ? 'page' : 'false');
+  if (!n) { const w = hashSite(); if (w && w !== selected && sites.some(x => x.site === w)) selectSite(w); }
+  renderWork();
+  if (n && !$('cloneForm').hidden) setTimeout(() => $('url').focus({ preventScroll: true }), 0);
+}
+window.addEventListener('hashchange', route);
+
 function renderWork() {
   const s = sites.find(x => x.site === selected);
-  const cardShown = clone.phase !== 'idle' && !clone.dismissed;
-  $('cloneCard').hidden = !cardShown;
-  $('quickstart').hidden = !!s || cardShown;
-  const controls = $('cloneControls');
-  const start = $('quickstart');
-  const config = $('startConfig'), toggle = $('optsToggle'), options = $('opts');
-  if (start.hidden && controls.parentNode === start) {
-    setOptions(false);
-    $('theme').before(controls, toggle);
-    document.querySelector('.bar').after(options);
-    options.querySelector('.optrow').prepend($('pageLimit'));
-    toggle.textContent = 'Options';
-  }
-  if (!start.hidden && controls.parentNode !== start) {
-    config.before(controls);
-    config.append($('pageLimit'), toggle);
-    config.after(options);
-    toggle.textContent = 'More settings';
-  }
-  $('project').hidden = !s;
+  const showRun = clone.phase !== 'idle' && !clone.dismissed;
+  $('cloneCard').hidden = !showRun;
+  $('cloneForm').hidden = showRun;
   $('dismiss').hidden = clone.phase === 'running';
+  $('dismiss').textContent = clone.phase === 'failed' ? 'Back to the form' : 'Clone another';
+  $('openLib').hidden = !(clone.phase === 'done' || (clone.phase === 'cancelled' && clone.pages > 0));
+  $('project').hidden = !s;
+  $('libEmpty').hidden = !!s || !!sitesError;
+  $('leTitle').textContent = sites.length ? 'Pick a site' : 'Your library is empty';
+  $('leText').textContent = sites.length ? 'Choose a site from the list to preview it, compare it with the original or build a CMS from it.'
+    : 'Paste a website address and Cloner saves a copy here that you can preview, compare with the original and turn into a CMS.';
   if (s) renderProject(s);
+  document.title = isNewRoute() ? 'New clone · Cloner' : s ? s.site + ' · Cloner' : 'Cloner';
+  renderSummary();
 }
-$('dismiss').onclick = () => { clone.dismissed = true; renderWork(); };
+$('dismiss').onclick = () => { clone.dismissed = true; renderWork(); setTimeout(() => $('url').focus({ preventScroll: true }), 0); };
+$('openLib').onclick = () => {
+  if (clone.site && sites.some(x => x.site === clone.site)) selectSite(clone.site);
+  location.hash = selected ? '#/site/' + encodeURIComponent(selected) : '#/';
+};
+
 
 for (const id of ['url', 'max']) $(id).addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('go').click(); } });
 
@@ -762,13 +897,13 @@ function watchClone(id) {
   let warned = false;
   clone.stop = startPolling(id, 700, s => {
     addLines(s.log);
-    Object.assign(clone, { pages: s.pages, max: s.max_pages, assets: s.assets, errors: s.errors || 0 });
+    Object.assign(clone, { site: s.site, pages: s.pages, max: s.max_pages, assets: s.assets, errors: s.errors || 0 });
     setErrors(clone.errors);
     if (clone.errors && !warned) { warned = true; setDrawer(true, 'clone'); }
-    $('sPages').textContent = `${s.pages}/${s.max_pages}`;
+    $('sPages').textContent = s.full_site ? `${s.pages} of ${s.max_pages} found` : `${s.pages}/${s.max_pages}`;
     $('sAssets').textContent = s.assets;
     $('sTime').textContent = fmtTime(s.elapsed);
-    setBar(100 * s.pages / s.max_pages);
+    setBar(100 * s.pages / s.max_pages); renderSummary();
     $('folder').replaceChildren(bold('Saving to '), s.folder || '');
     if (!s.finished) {
       setStatus(s.cancelled ? 'Stopping… finishing the current download' : 'Cloning ' + s.site, 'run');
@@ -800,35 +935,50 @@ function watchClone(id) {
   });
 }
 
+const scopeOf = () => (document.querySelector('input[name=scope]:checked') || {}).value || 'n';
+const renderOf = () => (document.querySelector('input[name=render]:checked') || {}).value || 'always';
+function setScope(v) { const r = document.querySelector(`input[name=scope][value="${v}"]`); if (r) r.checked = true; }
+function setRender(v) { const r = document.querySelector(`input[name=render][value="${v}"]`); if (r) r.checked = true; }
+let nextIsRefresh = false;   // set by Refresh when the login box needs filling first
+
 async function startClone(extra = {}) {
   let url = $('url').value.trim();
   if (!url) { toast('Enter a web address to clone.', 'err'); $('url').focus(); return; }
   if (/^[a-z][a-z0-9+.-]*:\/\//i.test(url) && !/^https?:\/\//i.test(url)) { toast('Only http and https addresses can be cloned.', 'err'); $('url').focus(); return; }
   if (!/^https?:\/\//i.test(url)) { url = 'https://' + url; $('url').value = url; }
-  const full = $('oFull').checked;
-  const max = full ? 0 : Number($('max').value);
-  if (!full && (!Number.isInteger(max) || max < 1)) { setOptions(true); toast('Maximum pages must be a whole number, 1 or more.', 'err'); $('max').focus(); return; }
+  const scope = scopeOf(), full = scope === 'full';
+  const max = scope === 'one' ? 1 : full ? 0 : Number($('max').value);
+  if (scope === 'n' && (!Number.isInteger(max) || max < 1 || max > 1000)) { toast('Pages must be a whole number from 1 to 1000.', 'err'); $('max').focus(); return; }
   const opts = readOptions();
-  if (opts.error) { setOptions(true); toast(opts.error, 'err'); $(opts.field).focus(); return; }
+  if (opts.error) { $('advanced').open = true; toast(opts.error, 'err'); $(opts.field).focus(); return; }
+  saveOptions(); nextIsRefresh = false;
 
+  if (!isNewRoute()) location.hash = '#/new';
   resetCloneUi(max); clone.start = Date.now();
+  $('runUrl').textContent = url + ' · ' + ({ one: 'this page only', full: 'whole website', n: `up to ${max} pages` }[scope]);
   setStatus('Starting…', 'run');
   try {
-    const d = await post('/clone', { url, max_pages: full ? undefined : max, full_site: full, keep_scripts: $('keep').checked, render: $('render').value, ...opts, ...extra });
+    const d = await post('/clone', { url, max_pages: full ? undefined : max, full_site: full, keep_scripts: $('keep').checked,
+      render: renderOf(), by: $('oBy').value.trim(), ...opts, ...extra });
     watchClone(d.id);
   } catch (e) {
     finishCloneUi(); clone.phase = 'failed'; setStatus('Could not start: ' + e.message, 'err');
     toast('Could not start: ' + e.message, 'err'); renderWork();
   }
 }
-$('go').onclick = () => startClone();
+$('go').onclick = () => startClone(nextIsRefresh ? { refresh: true } : {});
+$('url').addEventListener('input', () => { nextIsRefresh = false; });
+for (const id of ['oBy']) $(id).addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('go').click(); } });
 
-$('stopClone').onclick = async () => {
+async function stopCloneNow() {
   if (!clone.id) return;
-  $('stopClone').disabled = true; setStatus('Stopping… finishing the current download', 'run');
+  $('stopClone').disabled = true; $('sumStop').disabled = true; setStatus('Stopping… finishing the current download', 'run');
   try { await post('/jobs/cancel', { id: clone.id }); }
   catch (e) { toast('Could not stop the clone: ' + e.message, 'err'); $('stopClone').disabled = false; }
-};
+  $('sumStop').disabled = false;
+}
+$('stopClone').onclick = stopCloneNow; $('sumStop').onclick = stopCloneNow;
+
 
 /* ---------- Site library ---------- */
 /* ---------- Server settings ---------- */
@@ -858,38 +1008,54 @@ function pillFor(s) {
   if (s.busy === 'build') return ['Building…', 'busy'];
   if (s.running) return ['Live', 'live'];
   if (s.status === 'interrupted') return ['Interrupted', 'warn'];
+  if (s.status === 'failed') return ['Failed', 'warn'];
+  if (s.status === 'cancelled') return ['Stopped', 'warn'];
   return s.payload ? ['CMS', 'cms'] : ['Static', ''];
+}
+const needsLook = s => ['failed', 'interrupted', 'cancelled'].includes(s.status) || (s.errors || 0) > 0;
+const FILTERS = { all: () => true, busy: s => !!s.busy, issues: needsLook, cms: s => !!s.payload };
+let libFilter = 'all', libSort = 'new';
+
+function thumbEl(s) {
+  const t = document.createElement('span'); t.className = 'thumb'; t.setAttribute('aria-hidden', 'true');
+  const letter = () => { t.replaceChildren(); t.textContent = (s.site.replace(/^www\./, '')[0] || '?').toUpperCase(); };
+  if (s.thumb) {
+    const img = document.createElement('img'); img.loading = 'lazy'; img.alt = '';
+    img.src = '/sites/thumb?site=' + encodeURIComponent(s.site) + '&v=' + s.thumb;
+    img.onerror = letter; t.appendChild(img);
+  } else letter();
+  return t;
 }
 
 function renderSites() {
   const ul = $('sites');
   ul.replaceChildren();
-  $('libCount').textContent = sites.length ? String(sites.length) : '';
-  if (sitesError) {
-    const li = document.createElement('li'); li.className = 'empty';
-    li.append(sitesError + ' ');
-    const b = document.createElement('button'); b.type = 'button'; b.className = 'btn quiet sm'; b.textContent = 'Try again';
-    b.onclick = () => loadSites(); li.appendChild(b); ul.appendChild(li); return;
-  }
-  if (!sites.length) {
-    const li = document.createElement('li'); li.className = 'empty';
-    li.textContent = 'No sites yet. Clone one and it will appear here.'; ul.appendChild(li); return;
-  }
+  for (const k of Object.keys(FILTERS)) { const el = $('cnt-' + k); if (el) el.textContent = sites.length ? sites.filter(FILTERS[k]).length : ''; }
+  const note = (text, retry) => {
+    const li = document.createElement('li'); li.className = 'empty'; li.append(text + ' ');
+    if (retry) { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn quiet sm'; b.textContent = 'Try again'; b.onclick = () => loadSites(); li.appendChild(b); }
+    ul.appendChild(li);
+  };
+  if (sitesError) { $('libCount').textContent = ''; return note(sitesError, true); }
+  if (!sites.length) { $('libCount').textContent = ''; return note('No sites yet. Use + New clone to copy your first website.'); }
   const q = filterText.trim().toLowerCase();
-  const shown = sites.filter(s => !q || s.site.toLowerCase().includes(q));
-  if (!shown.length) {
-    const li = document.createElement('li'); li.className = 'empty'; li.textContent = `No site matches "${filterText.trim()}".`; ul.appendChild(li); return;
-  }
+  const shown = sites.filter(s => FILTERS[libFilter](s) && (!q || s.site.toLowerCase().includes(q) || (s.by || '').toLowerCase().includes(q)));
+  shown.sort(libSort === 'name' ? (a, b) => a.site.localeCompare(b.site)
+    : libSort === 'pages' ? (a, b) => b.pages - a.pages
+    : (a, b) => (Date.parse(b.cloned_at) || 0) - (Date.parse(a.cloned_at) || 0));
+  $('libCount').textContent = shown.length === sites.length ? `${sites.length} site${sites.length === 1 ? '' : 's'}` : `${shown.length} of ${sites.length}`;
+  if (!shown.length) return note(q ? `No site matches "${filterText.trim()}".` : 'Nothing in this view.');
   for (const s of shown) {
     const li = document.createElement('li'); li.className = 'siterow' + (s.site === selected ? ' sel' : '');
     const b = document.createElement('button'); b.type = 'button'; b.className = 'site';
     b.setAttribute('aria-current', s.site === selected ? 'true' : 'false');
     const n = document.createElement('span'); n.className = 'n'; n.textContent = s.site; n.title = s.url || s.site;
-    const m = document.createElement('span'); m.className = 'm'; m.textContent = `${s.pages} page${s.pages === 1 ? '' : 's'}${s.cloned_at ? ' · ' + timeAgo(s.cloned_at) : ''}`;
+    const m = document.createElement('span'); m.className = 'm';
+    m.textContent = [`${s.pages} page${s.pages === 1 ? '' : 's'}`, s.cloned_at ? timeAgo(s.cloned_at) : '', s.by].filter(Boolean).join(' · ');
     const [label, cls] = pillFor(s);
     const g = document.createElement('span'); g.className = 'pill ' + cls; g.textContent = label;
-    b.append(n, m, g);
-    b.onclick = () => selectSite(s.site);
+    b.append(thumbEl(s), n, g, m);
+    b.onclick = () => { selectSite(s.site); if (isNewRoute()) location.hash = '#/site/' + encodeURIComponent(s.site); };
     li.appendChild(b);
     const acts = document.createElement('div'); acts.className = 'acts';
     const link = (text, href, aria) => {
@@ -902,24 +1068,33 @@ function renderSites() {
   }
 }
 $('siteSearch').addEventListener('input', e => { filterText = e.target.value; renderSites(); });
+$('siteSort').addEventListener('change', e => { libSort = e.target.value; try { localStorage.setItem('cloner-sort', libSort); } catch (err) { /* ignore */ } renderSites(); });
+$('libChips').addEventListener('click', e => {
+  const b = e.target.closest('.chip'); if (!b) return;
+  libFilter = b.dataset.f;
+  $('libChips').querySelectorAll('.chip').forEach(x => x.setAttribute('aria-pressed', x === b));
+  renderSites();
+});
 
 function resetCompare() { cmp.images = null; $('cmpView').replaceChildren(); $('cmpSummary').textContent = ''; $('cmpMsg').textContent = ''; $('cmpMode').hidden = true; }
-function selectSite(name) { if (name !== selected) resetCompare(); selected = name; try { localStorage.setItem("cloner-last-site", name); } catch {} renderSites(); renderWork(); }
+function selectSite(name) {
+  if (name !== selected) resetCompare();
+  selected = name; try { localStorage.setItem('cloner-last-site', name); } catch (e) { /* ignore */ }
+  syncHash(); renderSites(); renderWork();
+}
 
 // `select` picks a site; without it the current selection is kept (a background refresh must not change it)
 async function loadSites(select, openWorkspace = false) {
   try { sites = (await api('/sites')).sites; sitesError = null; }
   catch (e) { sites = []; sitesError = e.network ? 'Cannot reach the Cloner server.' : 'Could not load your sites: ' + e.message; }
   if (select) selected = select;
-  if (openWorkspace && !selected && sites.length) {
-    let saved;
-    try { saved = localStorage.getItem("cloner-last-site"); } catch {}
-    selected = sites.find(site => site.site === saved)?.site || sites[0].site;
-  }
+  // on first load only a shared link (#/site/NAME) opens a site; otherwise the library starts with nothing open
+  if (openWorkspace && !selected && sites.length) selected = sites.find(x => x.site === hashSite())?.site || null;
   if (selected && !sitesError && !sites.some(s => s.site === selected)) selected = null;
-  renderSites(); renderWork();
+  syncHash(); renderSites(); renderWork();
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) loadSites(); });
+
 
 /* ---------- Selected site: preview + CMS ---------- */
 /* ---------- Project tabs ---------- */
@@ -947,10 +1122,10 @@ $('ptabs').addEventListener('keydown', e => {
   e.preventDefault(); showProjectTab(PTABS[next], true);
 });
 
-let vpWidth = '100%';
+let vpWidth = '100%', vpKind = 'desktop';
 $('vp').onclick = e => {
   const b = e.target.closest('button'); if (!b) return;
-  vpWidth = b.dataset.w; $('frame').style.width = vpWidth;
+  vpWidth = b.dataset.w; vpKind = b.dataset.kind; $('device').style.width = vpWidth; $('device').dataset.kind = vpKind;
   $('vp').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b));
 };
 $('reload').onclick = () => {
@@ -966,10 +1141,15 @@ function renderProject(s) {
   $('pTitle').textContent = s.site;
   $('pPill').textContent = label; $('pPill').className = 'pill ' + cls;
   $('dl').href = '/download/' + encodeURIComponent(s.site) + '.zip';
+  const sub = $('pSub'); sub.replaceChildren();
+  if (s.url) { const a = document.createElement('a'); a.href = s.url; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = s.url; sub.append('Copied from ', a); }
+  const bits = [`${s.pages} page${s.pages === 1 ? '' : 's'}`, s.cloned_at ? timeAgo(s.cloned_at) : '', s.by ? 'by ' + s.by : ''].filter(Boolean).join(' · ');
+  sub.append((s.url ? ' · ' : '') + bits);
   const url = viewUrl(s);
   $('newtab').href = url;
   if (previewKey !== url) { previewKey = url; $('frame').src = url; }
-  $('frame').style.width = vpWidth;
+  $('device').style.width = vpWidth; $('device').dataset.kind = vpKind;
+  $('addr').textContent = s.url || s.site;
   // CMS card
   $('pZip').style.display = s.payload ? 'inline-flex' : 'none';
   if (s.payload) $('pZip').href = '/download/' + encodeURIComponent(s.site) + '-cms.zip';
@@ -985,6 +1165,7 @@ function renderProject(s) {
 }
 
 $('delSite').onclick = async () => {
+  $('moreMenu').open = false;
   const site = selected; if (!site) return;
   if (!confirm(`Delete ${site}? The cloned files and any CMS project are removed from the server. This cannot be undone.`)) return;
   $('libMsg').textContent = '';
@@ -1113,32 +1294,24 @@ $('pStop').onclick = async () => {
   await loadSites();
 };
 
-/* ---------- Options (parallelism, politeness, login) ---------- */
+/* ---------- Options (what to copy, politeness, login) ---------- */
 const OPT_KEY = 'cloner-options';   // only non-secret settings are remembered; cookies and headers never are
-function setOptions(open) {
-  $('opts').hidden = !open;
-  $('optsToggle').setAttribute('aria-expanded', open);
-}
-$('optsToggle').onclick = () => { const open = $('opts').hidden; setOptions(open); if (open) ($('quickstart').hidden ? $('max') : $('render')).focus(); };
-$('optsClose').onclick = () => { setOptions(false); $('optsToggle').focus(); };
-document.addEventListener('mousedown', e => {   // a click anywhere else puts the popover away
-  if (!$('opts').hidden && !e.target.closest('#opts, #optsToggle')) setOptions(false);
-});
-// what the closed popover is currently set to, shown next to the Options button
 function updateOptSummary() {
-  $('max').disabled = $('oFull').checked; $('fullHint').hidden = !$('oFull').checked;
-  const bits = [$('oFull').checked ? 'whole site' : `${$('max').value || '?'} pages`, { always: 'exact', auto: 'auto', never: 'fast' }[$('render').value] || $('render').value];
+  const scope = scopeOf();
+  const bits = [{ one: 'One page', full: 'Whole website', n: `Up to ${$('max').value || '?'} pages` }[scope],
+    { always: 'exact copy', auto: 'auto', never: 'fast copy' }[renderOf()]];
   const w = Number($('oWorkers').value); if (w) bits.push(`${w} at once`);
   if ($('oCookie').value.trim() || $('oHeaders').value.trim()) bits.push('login set');
   if (!$('oRobots').checked) bits.push('robots.txt off');
   if (!$('oAnim').checked) bits.push('animations off');
   if ($('keep').checked) bits.push('scripts kept');
-  const t = bits.join(' · ');
-  $('optsToggle').title = 'Options: ' + t;
+  $('goHint').textContent = bits.join(' · ');
 }
-for (const id of ['max', 'render', 'keep', 'oFull', 'oWorkers', 'oDelay', 'oRobots', 'oAnim', 'oUa', 'oCookie', 'oHeaders']) {
+$('max').addEventListener('focus', () => { setScope('n'); updateOptSummary(); });
+for (const id of ['max', 'keep', 'oWorkers', 'oDelay', 'oRobots', 'oAnim', 'oUa', 'oCookie', 'oHeaders']) {
   $(id).addEventListener('input', updateOptSummary); $(id).addEventListener('change', updateOptSummary);
 }
+document.querySelectorAll('input[name=scope], input[name=render]').forEach(r => r.addEventListener('change', updateOptSummary));
 function loadOptions() {
   try {
     const o = JSON.parse(localStorage.getItem(OPT_KEY) || '{}');
@@ -1147,20 +1320,22 @@ function loadOptions() {
     if (typeof o.robots === 'boolean') $('oRobots').checked = o.robots;
     if (typeof o.anim === 'boolean') $('oAnim').checked = o.anim;
     if (Number.isInteger(o.max) && o.max >= 1) $('max').value = o.max;
-    if (o.v === 2 && ['auto', 'always', 'never'].includes(o.render)) $('render').value = o.render;   // older saves chose from a different default
+    if (['one', 'n', 'full'].includes(o.scope)) setScope(o.scope); else if (o.full === true) setScope('full');
+    if (o.v >= 2 && ['auto', 'always', 'never'].includes(o.render)) setRender(o.render);   // older saves chose from a different default
     if (typeof o.keep === 'boolean') $('keep').checked = o.keep;
-    if (typeof o.full === 'boolean') $('oFull').checked = o.full;
     if (typeof o.ua === 'string') $('oUa').value = o.ua;
+    if (typeof o.by === 'string') $('oBy').value = o.by;
   } catch (e) { /* ignore a damaged value */ }
 }
 function saveOptions() {
   try {
     localStorage.setItem(OPT_KEY, JSON.stringify({ workers: Number($('oWorkers').value), delay: Number($('oDelay').value),
-      robots: $('oRobots').checked, anim: $('oAnim').checked, ua: $('oUa').value,
-      max: Number($('max').value), render: $('render').value, keep: $('keep').checked, full: $('oFull').checked, v: 2 }));
+      robots: $('oRobots').checked, anim: $('oAnim').checked, ua: $('oUa').value, by: $('oBy').value.trim(),
+      max: Number($('max').value), scope: scopeOf(), render: renderOf(), keep: $('keep').checked, v: 3 }));
   } catch (e) { /* storage blocked */ }
 }
-for (const id of ['oWorkers', 'oDelay', 'oRobots', 'oAnim', 'oUa', 'max', 'render', 'keep', 'oFull']) $(id).addEventListener('change', saveOptions);
+for (const id of ['oWorkers', 'oDelay', 'oRobots', 'oAnim', 'oUa', 'oBy', 'max', 'keep']) $(id).addEventListener('change', saveOptions);
+document.querySelectorAll('input[name=scope], input[name=render]').forEach(r => r.addEventListener('change', saveOptions));
 
 function readOptions() {
   const workers = Number($('oWorkers').value), delay = Number($('oDelay').value);
@@ -1174,24 +1349,28 @@ function readOptions() {
 $('refresh').onclick = () => {
   const s = sites.find(x => x.site === selected);
   if (!s) return;
-  if (!s.url) { toast('This clone was made before Cloner recorded its address. Clone it again from the address bar once.', 'err'); return; }
+  if (!s.url) { toast('This clone was made before Cloner recorded its address. Clone it again from the New clone page once.', 'err'); return; }
   if (clone.phase === 'running') { toast('A clone is already running. Stop it first.', 'err'); return; }
-  if (s.auth_used && !$('oCookie').value.trim() && !$('oHeaders').value.trim()
-      && !confirm('This site was cloned with a login, and Cloner does not keep logins. Refresh without one?\n\nChoose Cancel to add your cookie or headers in Options first.')) {
-    setOptions(true); $('oCookie').focus(); return;
-  }
   const o = s.options || {};
   $('url').value = s.url;
-  $('oFull').checked = !!o.full_site;
+  setScope(o.full_site ? 'full' : o.max_pages === 1 ? 'one' : 'n');
   if (o.max_pages && !o.full_site) $('max').value = o.max_pages;
   // an old copy made in Auto mode may have missed content a script fills in later: refresh it in Exact mode
-  $('render').value = o.render === 'never' ? 'never' : 'always'; $('keep').checked = !!o.keep_scripts;
+  setRender(o.render === 'never' ? 'never' : 'always'); $('keep').checked = !!o.keep_scripts;
   if (o.page_workers) $('oWorkers').value = o.page_workers;
   if (Number.isInteger(o.delay_ms)) $('oDelay').value = o.delay_ms;
   $('oRobots').checked = o.respect_robots !== false; $('oAnim').checked = o.animations !== false; $('oUa').value = o.user_agent || '';
   updateOptSummary();
+  if (s.auth_used && !$('oCookie').value.trim() && !$('oHeaders').value.trim()) {
+    nextIsRefresh = true; clone.dismissed = true;
+    location.hash = '#/new'; $('advanced').open = true;
+    toast('This site was cloned with a login, and Cloner does not keep logins. Add your cookie or headers, then press Start cloning.');
+    setTimeout(() => $('oCookie').focus(), 60);
+    return;
+  }
   startClone({ refresh: true });
 };
+
 
 /* ---------- Clone report and site info ---------- */
 let info = { site: null, data: null, error: null }, infoKey = null;
@@ -1346,14 +1525,14 @@ $('cmpGo').onclick = async () => {
   $('cmpGo').disabled = true;
   const started = Date.now();
   let polling = true, pending = false;
-  $('cmpMsg').textContent = 'Starting comparison?';
+  $('cmpMsg').textContent = 'Starting comparison…';
   const timer = setInterval(async () => {
     if (pending || !polling || selected !== site) return;
     pending = true;
     try {
       const status = await api('/compare/status', { cache: 'no-store' });
       if (polling && selected === site && status.stage)
-        $('cmpMsg').textContent = status.stage + ' ? ' + Math.floor((Date.now() - started) / 1000) + 's elapsed';
+        $('cmpMsg').textContent = status.stage + ' · ' + Math.floor((Date.now() - started) / 1000) + 's elapsed';
     } catch { /* The comparison request reports terminal errors. */ }
     finally { pending = false; }
   }, 700);
@@ -1363,7 +1542,7 @@ $('cmpGo').onclick = async () => {
       cookie: $('oCookie').value.trim(), headers: $('oHeaders').value });
     polling = false;
     if (selected !== site) return;
-    $('cmpMsg').textContent = "Loading screenshots for pixel comparison?";
+    $('cmpMsg').textContent = "Loading screenshots for pixel comparison…";
     const images = await Promise.all([loadImage(res.original), loadImage(res.clone)]);
     if (selected !== site) return;
     cmp.images = images; cmp.result = res; cmp.diff = computeDiff(images[0], images[1]);
@@ -1380,10 +1559,16 @@ $('cmpGo').onclick = async () => {
   }
 };
 
+document.addEventListener('mousedown', e => { if ($('moreMenu').open && !e.target.closest('#moreMenu')) $('moreMenu').open = false; });
 loadOptions(); updateOptSummary();
+try { libSort = localStorage.getItem('cloner-sort') || 'new'; $('siteSort').value = ['new', 'name', 'pages'].includes(libSort) ? libSort : 'new'; libSort = $('siteSort').value; } catch (e) { /* ignore */ }
 try { setDrawerHeight(parseInt(localStorage.getItem(DRAWER_KEY), 10) || 180, false); } catch (e) { setDrawerHeight(180, false); }
 try { showProjectTab(localStorage.getItem(PTAB_KEY) || 'preview'); } catch (e) { showProjectTab('preview'); }
-setLogTab('clone'); setCmsFields(); renderWork(); loadConfig().then(() => loadSites(null, true)).then(resumeJobs);
+setLogTab('clone'); setCmsFields(); route();
+loadConfig().then(() => loadSites(null, true)).then(() => {
+  if (!sites.length && !sitesError && !location.hash.startsWith('#/')) location.hash = '#/new';   // nothing to look at yet: start with the clone page
+}).then(resumeJobs);
+
 </script>
 </body>
 </html>

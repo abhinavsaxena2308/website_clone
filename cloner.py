@@ -97,7 +97,7 @@ DEFAULT_PORTS = {"http": 80, "https": 443}
 HTTP_URL = re.compile(r"https?://", re.I)
 ASSET_TIMEOUT, ASSET_RETRIES = 10, 2     # assets fail fast; a whole page may take longer
 REPORT_CAP = 500                          # entries per list in report.json
-TOOL_FILES = ("meta.json", "report.json")  # bookkeeping files inside a site folder: never served or zipped
+TOOL_FILES = ("meta.json", "report.json", "thumb.jpg")  # bookkeeping files inside a site folder: never served or zipped
 TOOL_DIRS = ("payload", "_compare")        # folders inside a site folder that are not part of the copy
 RENDER_MODES = ("auto", "always", "never")
 CACHE_LIMIT = 64 << 20                 # bytes of browser downloads kept in memory
@@ -309,6 +309,12 @@ def clean_cookie(value):
     if re.search(r"[\r\n\x00]", value) or len(value) > 8192:
         raise ValueError("The cookie value is not valid")
     return value
+
+
+def clean_label(value, limit=40):
+    """A display name typed by a person (who made this clone): one short line, no control characters."""
+    value = re.sub(r"[\x00-\x1f\x7f]+", " ", str(value or "")).strip()
+    return value[:limit].strip()
 
 
 def clean_user_agent(value):
@@ -833,7 +839,8 @@ class Cloner:
     def __init__(self, start_url, max_pages=20, render="always", keep_scripts=False, root=None, owner=None, *,
                  page_workers=None, asset_workers=None, delay_ms=None, respect_robots=True,
                  user_agent=None, headers=None, cookie=None, refresh=False, animations=True, carousels=None,
-                 full_site=False):
+                 full_site=False, by=None):
+        self.by = clean_label(by)                 # who started this clone (shown in the shared library)
         self.full_site = bool(full_site)          # every page of the site: follow all links and read its sitemap
         self.discovered = 1                       # pages known so far (full_site progress is shown against this)
         if self.full_site:
@@ -1298,7 +1305,24 @@ class Cloner:
             except Exception:
                 pass
         responses.clear()
-        return self.page.content(), self.page.url
+        html, final = self.page.content(), self.page.url
+        if normalize_url(url) == self.start:
+            self._save_thumb()   # after content() was read, so it can never change what is saved
+        return html, final
+
+    def _save_thumb(self):
+        """A small picture of the top of the start page for the library. Best effort: never fails a clone."""
+        try:
+            self.page.evaluate("window.scrollTo(0, 0)")
+            self.page.wait_for_timeout(400)
+            data = self.page.screenshot(type="jpeg", quality=62, full_page=False)
+            if data and len(data) < 400_000:
+                tmp = os.path.join(self.site_dir, "thumb.jpg.tmp")
+                with open(tmp, "wb") as f:
+                    f.write(data)
+                os.replace(tmp, os.path.join(self.site_dir, "thumb.jpg"))
+        except Exception:
+            pass
 
     @staticmethod
     def _connection_failed(e):
@@ -1378,7 +1402,7 @@ class Cloner:
             page_urls = dict(list(self.page_urls.items())[:2000])
         write_json(os.path.join(self.site_dir, "meta.json"), {
             "url": self.start, "max_pages": self.max_pages, "render": self.render, "keep_scripts": self.keep_scripts,
-            "options": self._options(),
+            "options": self._options(), "by": self.by,
             "auth_used": self.http.has_auth,   # only the fact: cookies and headers are never written down
             "cloned_at": self.cloned_at, "finished_at": None if status == "running" else utc_now(), "status": status,
             "pages": self.done_pages, "assets": len(self.assets) - self.failed - self.missing, "errors": self.failed + self.page_failed,
@@ -2111,6 +2135,9 @@ def list_sites(root, owner=None):
                     "options": meta.get("options"),
                     "auth_used": bool(meta.get("auth_used")),
                     "status": meta.get("status"),
+                    "by": meta.get("by") or "",
+                    "errors": meta.get("errors") or 0,
+                    "thumb": int(os.path.getmtime(os.path.join(d, "thumb.jpg"))) if os.path.isfile(os.path.join(d, "thumb.jpg")) else 0,
                     "has_report": os.path.isfile(os.path.join(d, "report.json")),
                     "pages": len([f for f in os.listdir(d) if f.endswith(".html")]),
                     "payload": os.path.isdir(proj),
@@ -2464,6 +2491,20 @@ class Handler(BaseHTTPRequestHandler):
                 return send_json(self, {"error": "Site not found"}, 404)
             return send_json(self, {"meta": read_json(os.path.join(d, "meta.json")),
                                     "report": read_json(os.path.join(d, "report.json")) or None})
+        if path == "/sites/thumb":
+            d = site_path(workspace_root(folder), (parse_qs(url.query).get("site") or [""])[0])
+            fp = os.path.join(d, "thumb.jpg") if d else None
+            if not fp or not os.path.isfile(fp):
+                return send_json(self, {"error": "not found"}, 404)
+            with open(fp, "rb") as f:
+                body = f.read()
+            self.send_response(200)
+            self.send_header("Content-Type", "image/jpeg")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "private, max-age=3600")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.end_headers()
+            return self.wfile.write(body)
         if path == "/compare/image":
             return self.serve_compare_image(folder, parse_qs(url.query))
         if path.startswith("/download/"):
@@ -2675,7 +2716,7 @@ class Handler(BaseHTTPRequestHandler):
                        root=workspace_root(folder), owner=folder, page_workers=page_workers, delay_ms=delay_ms,
                        respect_robots=req.get("respect_robots") is not False, user_agent=req.get("user_agent"),
                        headers=req.get("headers"), cookie=req.get("cookie"), refresh=req.get("refresh") is True,
-                       animations=req.get("animations") is not False, full_site=full_site,
+                       animations=req.get("animations") is not False, full_site=full_site, by=req.get("by"),
                        carousels=None if req.get("carousels") is None else req.get("carousels") is True)
         except OSError as e:
             return send_json(self, {"error": f"Cannot create the output folder: {e}"}, 500)
