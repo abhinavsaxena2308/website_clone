@@ -4,10 +4,14 @@
 #
 #   sudo bash deploy/install.sh               install or update
 #   sudo bash deploy/install.sh --check       only look at this server and say what would be needed; changes nothing
-#   sudo CLONER_PORT=80 bash deploy/install.sh     listen on port 80 instead of 8000 (applies to a first install)
+#   sudo bash deploy/install.sh --no-nginx    skip nginx: Cloner itself listens on every interface on its own port
+#   sudo CLONER_NGINX_PORT=80 bash deploy/install.sh     nginx on another port than 8000 (people then use http://IP/)
 #
 # Not yet run on a real server by its author: read the output, and send it back if a step stops.
 set -euo pipefail
+# Files made here must be readable by the service user, whatever umask the administrator's shell has (077 and 027
+# are common on hardened servers, and make /opt/cloner unreadable for everyone but root).
+umask 022
 
 APP_DIR=${CLONER_APP_DIR:-/opt/cloner}
 DATA_ROOT=${CLONER_HOME_DIR:-/var/lib/cloner}
@@ -17,9 +21,16 @@ ENV_FILE="$ENV_DIR/cloner.env"
 SERVICE_USER=cloner
 BROWSERS_DIR="$APP_DIR/browsers"
 SRC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PORT=${CLONER_PORT:-8000}
+# With nginx, people use NGINX_PORT (8000: http://IP:8000/) and Cloner itself listens only on this machine, on PORT.
+PORT=${CLONER_PORT:-}
+USE_NGINX=1
+NGINX_PORT=${CLONER_NGINX_PORT:-8000}
+NGINX_CONF=/etc/nginx/conf.d/cloner.conf
 APP_FILES=(cloner.py compare.py carousel.py fidelity.py reveal.py payload_gen.py index.html requirements.txt)
 MIN_PYTHON="3.10"
+# A Python that lives under these (pyenv, conda, a user's own install) cannot be used by a system service: the
+# service user has no access to someone's home folder. Space separated; the tests change it.
+UNSAFE_PREFIXES=${CLONER_UNSAFE_PREFIXES:-"/home/ /root/ /mnt/"}
 CHECK_ONLY=0
 PROBLEMS=0
 
@@ -30,15 +41,27 @@ die()  { printf '\nERROR: %s\n' "$*" >&2; exit 1; }
 problem() { warn "$*"; PROBLEMS=$((PROBLEMS + 1)); }
 
 usage() {
-  sed -n '2,9p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+  sed -n '2,10p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
 }
 
-# Prints the path of a Python >= 3.10, or nothing.
+# True if the real location of a file is somewhere a service user cannot reach (someone's home folder).
+in_unsafe_place() {
+  local real p
+  real=$(readlink -f "$1" 2>/dev/null || echo "$1")
+  for p in $UNSAFE_PREFIXES; do
+    case "$real" in "$p"*) return 0 ;; esac
+  done
+  return 1
+}
+
+# Prints the path of a system Python >= 3.10, or nothing. Pythons inside a home folder are skipped.
 find_python() {
-  local c
+  local c path
   for c in python3.13 python3.12 python3.11 python3.10 python3; do
-    if command -v "$c" >/dev/null 2>&1 && "$c" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)' 2>/dev/null; then
-      command -v "$c"
+    path=$(command -v "$c" 2>/dev/null) || continue
+    in_unsafe_place "$path" && continue
+    if "$path" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)' 2>/dev/null; then
+      echo "$path"
       return 0
     fi
   done
@@ -69,7 +92,7 @@ check_prereqs() {
     note "Python: $py ($("$py" -c 'import sys; print(sys.version.split()[0])'))"
     "$py" -c 'import venv, ensurepip' 2>/dev/null || problem "Python's venv module is missing. On Ubuntu or Debian: sudo apt-get install -y python3-venv"
   else
-    problem "Python $MIN_PYTHON or newer is needed. Ubuntu 22.04 and Debian 12 have it: sudo apt-get install -y python3 python3-venv"
+    problem "a system Python $MIN_PYTHON or newer is needed (one inside a home folder, such as pyenv or conda, cannot be used by a service). Ubuntu 22.04 and Debian 12 have it: sudo apt-get install -y python3 python3-venv"
   fi
   command -v curl >/dev/null 2>&1 && note "curl: found" || problem "curl is needed. sudo apt-get install -y curl"
   if [ -d /run/systemd/system ]; then note "systemd: running"; else problem "systemd is not running here, and this installer uses it."; fi
@@ -86,6 +109,16 @@ check_prereqs() {
   [ -n "${free_mb:-}" ] && { note "free disk where clones will be kept: ${free_mb} MB"; [ "$free_mb" -ge 5000 ] || warn "under 5 GB free: clones can be hundreds of MB each"; }
   if command -v ss >/dev/null 2>&1 && ss -ltn "sport = :$PORT" 2>/dev/null | grep -q LISTEN; then
     if ! systemctl is-active --quiet cloner 2>/dev/null; then problem "port $PORT is already used by something else. Pick another: sudo CLONER_PORT=8080 bash deploy/install.sh"; fi
+  fi
+  if [ "$USE_NGINX" -eq 1 ]; then
+    if command -v nginx >/dev/null 2>&1; then note "nginx: found"
+    elif command -v apt-get >/dev/null 2>&1; then note "nginx: not installed yet, it will be installed with apt-get"
+    else problem "nginx is needed (or use --no-nginx). Install it with your package manager first."; fi
+    if command -v ss >/dev/null 2>&1 && ss -ltnp "sport = :$NGINX_PORT" 2>/dev/null | grep LISTEN | grep -qv nginx; then
+      # an older Cloner that is not this service (for example one started by hand) would block nginx
+      ss -ltnp "sport = :$NGINX_PORT" 2>/dev/null | grep LISTEN | sed 's/^/        /'
+      problem "port $NGINX_PORT is already used by something that is not nginx (shown above). Stop it, or use another port: sudo CLONER_NGINX_PORT=8080 bash deploy/install.sh"
+    fi
   fi
   command -v apt-get >/dev/null 2>&1 && note "apt-get: found (the browser's system libraries are installed automatically)" \
     || warn "no apt-get: the browser's system libraries are not installed automatically. Install Google Chrome and set CLONER_CHROME_PATH in $ENV_FILE"
@@ -115,10 +148,39 @@ copy_app() {
 
 make_venv() {
   local py=$1
+  if [ -x "$APP_DIR/venv/bin/python" ] && in_unsafe_place "$APP_DIR/venv/bin/python"; then
+    warn "the existing virtual environment uses a Python inside a home folder ($(readlink -f "$APP_DIR/venv/bin/python")), which the service cannot run. Rebuilding it."
+    rm -rf "$APP_DIR/venv"
+  fi
   [ -x "$APP_DIR/venv/bin/python" ] || "$py" -m venv "$APP_DIR/venv"
   "$APP_DIR/venv/bin/python" -m pip install --quiet --upgrade pip
   "$APP_DIR/venv/bin/python" -m pip install --quiet -r "$APP_DIR/requirements.txt"
-  note "Python packages installed in $APP_DIR/venv"
+  note "Python packages installed in $APP_DIR/venv (Python: $(readlink -f "$APP_DIR/venv/bin/python"))"
+}
+
+# The service runs as a different user, so everything it needs must be readable and runnable by that user.
+fix_permissions() {
+  chmod 755 "$APP_DIR"
+  chmod -R a+rX "$APP_DIR"
+}
+
+# Prints why the service user cannot run the program: the permissions of every folder on the way to it.
+diagnose_exec() {
+  warn "permissions on the path to the program (a missing 'x' for 'other' on any line blocks the service):"
+  namei -l "$APP_DIR/venv/bin/python" 2>&1 | sed 's/^/        /' || true
+  warn "the virtual environment's Python resolves to: $(readlink -f "$APP_DIR/venv/bin/python" 2>&1 || true)"
+  warn "trying to run it as '$SERVICE_USER':"
+  runuser -u "$SERVICE_USER" -- "$APP_DIR/venv/bin/python" -c 'print("works")' 2>&1 | sed 's/^/        /' || true
+}
+
+# Fail early, with the reason, instead of after a long download and a service that crashes in a loop.
+verify_service_can_run() {
+  if runuser -u "$SERVICE_USER" -- "$APP_DIR/venv/bin/python" -c 'import sys; open(sys.argv[1]).read(1)' "$APP_DIR/cloner.py" >/dev/null 2>&1; then
+    note "the '$SERVICE_USER' user can run the application"
+  else
+    diagnose_exec
+    die "the '$SERVICE_USER' user cannot run $APP_DIR/venv/bin/python or read $APP_DIR/cloner.py. The details above show where it is blocked."
+  fi
 }
 
 install_browser() {
@@ -138,9 +200,17 @@ write_env() {
   if [ -f "$ENV_FILE" ]; then
     note "kept your existing settings: $ENV_FILE"
   else
+    local host=0.0.0.0
+    [ "$USE_NGINX" -eq 1 ] && host=127.0.0.1                   # only nginx is reachable from the network
     sed -e "s|^CLONER_PORT=.*|CLONER_PORT=$PORT|" -e "s|^CLONER_DATA_DIR=.*|CLONER_DATA_DIR=$DATA_DIR|" \
-      "$SRC_DIR/deploy/cloner.env.example" > "$ENV_FILE"
-    note "wrote the settings file: $ENV_FILE"
+      -e "s|^CLONER_HOST=.*|CLONER_HOST=$host|" "$SRC_DIR/deploy/cloner.env.example" > "$ENV_FILE"
+    note "wrote the settings file: $ENV_FILE (Cloner listens on $host:$PORT)"
+  fi
+  # An older install may have Cloner on the port nginx is about to take: move Cloner inside the machine.
+  if [ "$USE_NGINX" -eq 1 ] && [ "$(env_port "$ENV_FILE")" = "$NGINX_PORT" ]; then
+    set_env "$ENV_FILE" CLONER_PORT "$PORT"
+    set_env "$ENV_FILE" CLONER_HOST 127.0.0.1
+    note "Cloner moved to 127.0.0.1:$PORT, because nginx now answers on port $NGINX_PORT"
   fi
   chown root:"$SERVICE_USER" "$ENV_FILE"
   chmod 640 "$ENV_FILE"
@@ -191,8 +261,38 @@ install_units() {
   note "service installed: starts at boot, restarts itself if it stops"
 }
 
+render_nginx() {
+  sed -e "s|@NGINX_PORT@|$NGINX_PORT|g" -e "s|@UPSTREAM@|127.0.0.1:$(env_port "$ENV_FILE")|g" -e "s|@DEFAULT@|$1|g" "$SRC_DIR/deploy/nginx-cloner.conf"
+}
+
+install_nginx() {
+  if ! command -v nginx >/dev/null 2>&1; then
+    DEBIAN_FRONTEND=noninteractive apt-get install -y nginx
+  fi
+  # Debian and Ubuntu ship a welcome-page site that owns "default" on port 80. If it is the untouched stock page,
+  # switch it off so Cloner answers on the bare IP. Only the link is removed; the file stays in sites-available.
+  if [ "$NGINX_PORT" = "80" ] && [ -L /etc/nginx/sites-enabled/default ] && grep -q 'index.nginx-debian.html' /etc/nginx/sites-available/default 2>/dev/null; then
+    rm -f /etc/nginx/sites-enabled/default
+    note "switched off nginx's stock welcome-page site (it stays in /etc/nginx/sites-available/default)"
+  fi
+  render_nginx " default_server" > "$NGINX_CONF"
+  if ! nginx -t >/dev/null 2>&1; then
+    # most likely another site already claims default_server on this port: answer only for requests that name us
+    render_nginx "" > "$NGINX_CONF"
+    if ! nginx -t >/dev/null 2>&1; then
+      nginx -t || true
+      rm -f "$NGINX_CONF"
+      die "nginx rejected the configuration (see above). Nothing was changed in nginx."
+    fi
+    warn "another nginx site already is the default for port $NGINX_PORT, so people who open the bare IP will see that site. Use a port of its own: sudo CLONER_NGINX_PORT=8080 bash deploy/install.sh"
+  fi
+  systemctl enable nginx >/dev/null 2>&1 || true
+  systemctl restart nginx
+  note "nginx is set up: port $NGINX_PORT -> Cloner on 127.0.0.1:$(env_port "$ENV_FILE")"
+}
+
 open_firewall() {
-  local port; port=$(env_port "$ENV_FILE")
+  local port=${1:-$(env_port "$ENV_FILE")}
   if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q '^Status: active'; then
     ufw allow "${port}/tcp" >/dev/null && note "ufw: opened port $port"
   elif command -v firewall-cmd >/dev/null 2>&1 && systemctl is-active --quiet firewalld; then
@@ -208,16 +308,23 @@ wait_healthy() {
   for i in $(seq 1 45); do
     if curl -fsS --max-time 3 "http://127.0.0.1:${port}/health" >/dev/null 2>&1; then
       note "Cloner is up and answering"
+      if [ "$USE_NGINX" -eq 1 ]; then
+        curl -fsS --max-time 5 "http://127.0.0.1:${NGINX_PORT}/health" >/dev/null 2>&1 \
+          && note "and it answers through nginx on port $NGINX_PORT" \
+          || warn "Cloner answers, but not through nginx on port $NGINX_PORT. Check: sudo nginx -t   and   sudo journalctl -u nginx -n 30"
+      fi
       return 0
     fi
     sleep 1
   done
-  journalctl -u cloner -n 40 --no-pager || true
+  journalctl -u cloner -n 25 --no-pager || true
+  if journalctl -u cloner -n 25 --no-pager 2>/dev/null | grep -q '203/EXEC'; then diagnose_exec; fi
   die "Cloner did not start answering within 45 seconds. The log above says why (also: journalctl -u cloner -f)."
 }
 
 show_urls() {
   local port ip; port=$(env_port "$ENV_FILE")
+  [ "$USE_NGINX" -eq 1 ] && port=$NGINX_PORT
   say "Done. Open Cloner from any computer on the network:"
   for ip in $(hostname -I 2>/dev/null); do
     case "$ip" in *:*) continue ;; esac            # skip IPv6
@@ -231,10 +338,15 @@ show_urls() {
 main() {
   case "${1:-}" in
     --check) CHECK_ONLY=1 ;;
+    --no-nginx) USE_NGINX=0 ;;
     --help|-h) usage; exit 0 ;;
     "") ;;
     *) die "unknown option: $1 (try --help)" ;;
   esac
+  if [ -z "$PORT" ]; then
+    if [ "$USE_NGINX" -eq 1 ]; then PORT=8001; else PORT=8000; fi
+  fi
+  [ "$USE_NGINX" -eq 1 ] && [ "$PORT" = "$NGINX_PORT" ] && die "nginx and Cloner cannot both use port $PORT. Set CLONER_PORT to another number (it is only used inside this machine)."
   check_prereqs
   if [ "$CHECK_ONLY" -eq 1 ]; then
     if [ "$PROBLEMS" -eq 0 ]; then say "This server is ready. Run again without --check to install."; exit 0; fi
@@ -245,11 +357,14 @@ main() {
   say "Creating the service user and folders";   create_user
   say "Copying the application";                 copy_app
   say "Installing Python packages";              make_venv "$py"
+  say "Checking that the service user can run it"; fix_permissions; verify_service_can_run
   say "Installing the headless browser (the first time this downloads a few hundred MB)"; install_browser
   say "Writing settings";                        write_env
   say "Testing the browser the way the service will start it"; check_browser
   say "Installing the service";                  install_units
-  say "Opening the port in the host firewall";   open_firewall
+  if [ "$USE_NGINX" -eq 1 ]; then say "Setting up nginx"; install_nginx; fi
+  say "Opening the port in the host firewall"
+  if [ "$USE_NGINX" -eq 1 ]; then open_firewall "$NGINX_PORT"; else open_firewall; fi
   say "Waiting for Cloner to answer";            wait_healthy
   show_urls
 }
