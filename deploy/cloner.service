@@ -19,15 +19,9 @@ Restart=always
 RestartSec=5
 # Give a running clone a moment to stop cleanly. Anything still running is marked "interrupted" on the next start.
 TimeoutStopSec=30
-# Stopping the service also stops the browsers it started.
-KillMode=control-group
-
 LimitNOFILE=65536
-# Lets CLONER_PORT=80 work for a non-root user.
-AmbientCapabilities=CAP_NET_BIND_SERVICE
-NoNewPrivileges=true
-PrivateTmp=true
-ProtectHome=true
+# No sandboxing options on purpose (NoNewPrivileges, PrivateTmp, ProtectHome...): this runs the headless browser, and
+# on some servers such options stop the program from starting at all (status=203/EXEC) for little gain here.
 
 [Install]
 WantedBy=multi-user.target

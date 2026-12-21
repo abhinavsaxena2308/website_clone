@@ -171,6 +171,13 @@ diagnose_exec() {
   warn "the virtual environment's Python resolves to: $(readlink -f "$APP_DIR/venv/bin/python" 2>&1 || true)"
   warn "trying to run it as '$SERVICE_USER':"
   runuser -u "$SERVICE_USER" -- "$APP_DIR/venv/bin/python" -c 'print("works")' 2>&1 | sed 's/^/        /' || true
+  warn "what systemd says about starting it:"
+  journalctl -u cloner -n 80 --no-pager -o cat 2>/dev/null | grep -iE 'step EXEC|spawning|Failed to|No such file|Permission denied' | tail -6 | sed 's/^/        /' || true
+  systemd-analyze verify /etc/systemd/system/cloner.service 2>&1 | head -8 | sed 's/^/        /' || true
+  warn "other files that change this service (a leftover from an older setup would show here):"
+  { systemctl cat cloner --no-pager 2>/dev/null | grep -E '^# /' || true; } | sed 's/^/        /'
+  warn "to run it by hand as '$SERVICE_USER' and see the real error, in the foreground:"
+  warn "  sudo -u $SERVICE_USER bash -c 'set -a; . $ENV_FILE; set +a; cd $APP_DIR && $APP_DIR/venv/bin/python cloner.py'"
 }
 
 # Fail early, with the reason, instead of after a long download and a service that crashes in a loop.
