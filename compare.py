@@ -28,6 +28,13 @@ class BrowserUnavailable(RuntimeError):
     pass
 
 
+def no_sandbox():
+    """CLONER_BROWSER_NO_SANDBOX=1 starts the browser without Chromium's own sandbox. A Linux server that does not
+    allow unprivileged user namespaces (the default on recent Ubuntu) cannot start it otherwise for a service
+    user. The trade-off: the pages being copied then run without that extra layer of isolation."""
+    return os.environ.get("CLONER_BROWSER_NO_SANDBOX", "").strip().lower() in ("1", "true", "yes", "on")
+
+
 def launch_browser(pw, chrome_path=None):
     """Start Chromium and return it. With CLONER_CHROME_PATH set, only that browser is tried. Otherwise: the
     Chromium Playwright downloads, then Google Chrome, then Microsoft Edge installed on this computer, so a
@@ -39,6 +46,8 @@ def launch_browser(pw, chrome_path=None):
                     ("Microsoft Edge", {"channel": "msedge"})]
     errors = []
     for label, options in attempts:
+        if no_sandbox():
+            options = {**options, "args": ["--no-sandbox"]}
         try:
             return pw.chromium.launch(**options)
         except Exception as e:

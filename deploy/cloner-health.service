@@ -1,0 +1,6 @@
+[Unit]
+Description=Cloner health check
+
+[Service]
+Type=oneshot
+ExecStart=@APP_DIR@/cloner-health.sh

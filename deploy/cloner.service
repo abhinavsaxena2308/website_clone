@@ -1,0 +1,33 @@
+[Unit]
+Description=Cloner, a website cloner for the team
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=@SERVICE_USER@
+Group=@SERVICE_USER@
+WorkingDirectory=@APP_DIR@
+EnvironmentFile=@ENV_FILE@
+Environment=PYTHONUNBUFFERED=1
+Environment=HOME=@DATA_ROOT@
+Environment=PLAYWRIGHT_BROWSERS_PATH=@APP_DIR@/browsers
+ExecStart=@APP_DIR@/venv/bin/python @APP_DIR@/cloner.py
+
+# Always come back: after a crash, after the process is killed, and after a reboot (the unit is enabled).
+Restart=always
+RestartSec=5
+# Give a running clone a moment to stop cleanly. Anything still running is marked "interrupted" on the next start.
+TimeoutStopSec=30
+# Stopping the service also stops the browsers it started.
+KillMode=control-group
+
+LimitNOFILE=65536
+# Lets CLONER_PORT=80 work for a non-root user.
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

@@ -59,6 +59,24 @@ class Launch(unittest.TestCase):
         self.assertNotIn("long help text", text)                                      # only the first line of each error
 
 
+class NoSandbox(unittest.TestCase):
+    def test_off_by_default_and_on_for_every_attempt_when_asked(self):
+        for value in ("", "0", "no", "off", "false"):
+            with mock.patch.dict(os.environ, {"CLONER_BROWSER_NO_SANDBOX": value}):
+                pw = FakePlaywright([{}])
+                compare.launch_browser(pw)
+                self.assertEqual(pw.calls, [{}], value)                              # nothing extra is passed
+        for value in ("1", "true", "YES", "on"):
+            with mock.patch.dict(os.environ, {"CLONER_BROWSER_NO_SANDBOX": value}):
+                pw = FakePlaywright([])
+                with self.assertRaises(compare.BrowserUnavailable):
+                    compare.launch_browser(pw)
+                self.assertEqual(pw.calls, [{"args": ["--no-sandbox"]}, {"channel": "chrome", "args": ["--no-sandbox"]},
+                                            {"channel": "msedge", "args": ["--no-sandbox"]}], value)
+                pw = FakePlaywright([{"executable_path": "/x/chrome", "args": ["--no-sandbox"]}])
+                self.assertIn("executable_path", compare.launch_browser(pw, "/x/chrome"))
+
+
 class Wiring(unittest.TestCase):
     def test_both_the_crawler_and_compare_use_the_fallback(self):
         self.assertIs(cloner.launch_browser, compare.launch_browser)
