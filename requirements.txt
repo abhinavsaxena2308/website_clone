@@ -1,0 +1,4 @@
+# Optional. Needed to clone sites that draw their content with JavaScript, and for "Compare with original".
+# After installing, download a browser once:  playwright install chromium
+# (or point CLONER_CHROME_PATH at an installed Chrome and skip the download)
+playwright>=1.40

@@ -1,0 +1,46 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Cloned sites & generated Payload CMS projects
+website_cloned/
+
+# Node / Next.js / Payload CMS artifacts
+node_modules/
+.next/
+out/
+*.tsbuildinfo
+next-env.d.ts
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3
+templates/payload-blank/media/
+
+# Secrets & local environment files
+.env
+.env*.local
+*.pem
+
+# Reports, logs & temp files
+loadtest-report.json
+tests/report.tmp.json
+*.log
+*.tmp
+npm-debug.log*
+
+# Local AI / IDE / OS files
+.claude/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+

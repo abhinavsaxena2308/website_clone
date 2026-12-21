@@ -1,0 +1,1357 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>Cloner — copy a website, then turn it into a CMS</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='3' y='3' width='18' height='18' rx='3' fill='none' stroke='%232149d6' stroke-width='2.5'/%3E%3Crect x='11' y='11' width='18' height='18' rx='3' fill='%232149d6'/%3E%3C/svg%3E">
+<script>
+  // set the theme before first paint so there is no flash
+  try { var t = localStorage.getItem('cloner-theme'); if (t === 'dark') { document.documentElement.dataset.theme = 'dark'; } } catch (e) {}
+</script>
+<style>
+  :root {
+    --paper: #e8edf1; --panel: #f6f8fa; --raised: #ffffff; --ink: #13202b; --ink-2: #4a5b69; --ink-3: #62727f;
+    --line: #cfd8df; --line-2: #dde4e9; --cobalt: #2149d6; --cobalt-ink: #ffffff; --cobalt-soft: #dfe7fb;
+    --ok: #17794a; --ok-soft: #dcf1e5; --bad: #b4281f; --bad-soft: #f8e1df;
+    --console: #ffffff; --console-2: #f1f4f7; --console-ink: #1c2a35; --console-dim: #62727f;
+    --shadow: 0 6px 24px rgba(19, 32, 43, .14);
+    --ui: "Bahnschrift", "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+    --mono: "Cascadia Mono", "SF Mono", Consolas, "Liberation Mono", monospace;
+    --r: 6px; color-scheme: light;
+  }
+  html[data-theme="dark"] {
+    --paper: #0b1117; --panel: #111a22; --raised: #16212b; --ink: #e6edf2; --ink-2: #aab9c4; --ink-3: #8a9ba7;
+    --line: #25343f; --line-2: #1c2933; --cobalt: #6f8cff; --cobalt-ink: #0b1117; --cobalt-soft: #1b2850;
+    --ok: #4cc58a; --ok-soft: #12301f; --bad: #ff8a80; --bad-soft: #3a1815;
+    --console: #080d12; --console-2: #0f171e; --console-ink: #cdd9e2; --console-dim: #7f929e;
+    --shadow: 0 6px 24px rgba(0, 0, 0, .5); color-scheme: dark;
+  }
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; background: var(--paper); color: var(--ink); font: 15px/1.5 var(--ui); display: flex; flex-direction: column; overflow: hidden; }
+  button, input, select { font: inherit; color: inherit; }
+  :focus-visible { outline: 2px solid var(--cobalt); outline-offset: 2px; }
+  [hidden] { display: none !important; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  h1, h2, h3 { margin: 0; }
+
+  /* controls */
+  input[type=text], input[type=url], input[type=number], input[type=password], input[type=search], select {
+    width: 100%; height: 38px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--r); background: var(--raised); outline: none; }
+  input::placeholder { color: var(--ink-3); }
+  input:focus-visible, select:focus-visible { border-color: var(--cobalt); box-shadow: 0 0 0 3px var(--cobalt-soft); outline: none; }
+  .btn { height: 38px; padding: 0 16px; border-radius: var(--r); border: 1px solid transparent; cursor: pointer; font-weight: 600; white-space: nowrap;
+         background: var(--cobalt); color: var(--cobalt-ink); display: inline-flex; align-items: center; justify-content: center; gap: 8px; text-decoration: none; }
+  .btn:hover:not(:disabled) { filter: brightness(1.08); }
+  .btn:disabled { opacity: .5; cursor: not-allowed; }
+  .btn.quiet { background: transparent; border-color: var(--line); color: var(--ink); }
+  .btn.quiet:hover:not(:disabled) { background: var(--line-2); filter: none; }
+  .btn.danger { background: transparent; border-color: var(--bad); color: var(--bad); }
+  .btn.sm { height: 32px; padding: 0 12px; font-size: 13.5px; }
+  .linkbtn { background: none; border: 0; padding: 0; font: inherit; font-size: 12.5px; color: var(--cobalt); cursor: pointer; text-decoration: underline; }
+  .linkbtn.danger { color: var(--bad); }
+  .hint { font-size: 12.5px; color: var(--ink-3); margin: 0; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--ink-3); flex: none; }
+  .dot.run { background: var(--cobalt); animation: blink 1.1s ease-in-out infinite; }
+  .dot.ok { background: var(--ok); } .dot.err { background: var(--bad); }
+  @keyframes blink { 50% { opacity: .25; } }
+  .pill { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 99px; background: var(--line-2); color: var(--ink-2); white-space: nowrap; }
+  .pill.cms { background: var(--cobalt-soft); color: var(--cobalt); }
+  .pill.live { background: var(--ok-soft); color: var(--ok); }
+
+  /* top bar */
+  .bar { display: flex; align-items: center; gap: 14px; padding: 8px 16px; background: var(--panel); border-bottom: 1px solid var(--line); flex: none; }
+  .brand { display: flex; align-items: center; gap: 10px; font-size: 18px; font-weight: 700; }
+  .quick { flex: 1; display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .quick #url { flex: 1; min-width: 120px; }
+  .maxbox { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink-3); white-space: nowrap; }
+  .maxbox input { width: 72px; }
+  .maxbox select { width: auto; height: 38px; padding: 0 8px; }
+  .toggle { display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; cursor: pointer; white-space: nowrap; }
+  .toggle input { width: 16px; height: 16px; accent-color: var(--cobalt); }
+
+  /* shell */
+  .shell { flex: 1; min-height: 0; display: grid; grid-template-columns: 320px minmax(0, 1fr); }
+  .rail { background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
+  .rail-head { padding: 12px 12px 8px; display: flex; gap: 8px; align-items: center; }
+  .rail-head .count { color: var(--ink-3); font-size: 13px; min-width: 1.5em; text-align: right; }
+  .sites { list-style: none; margin: 0; padding: 0 8px 8px; overflow: auto; flex: 1; display: flex; flex-direction: column; gap: 2px; }
+  .siterow { border: 1px solid transparent; border-radius: var(--r); }
+  .siterow:hover, .siterow:focus-within { background: var(--line-2); }
+  .siterow.sel { background: var(--raised); border-color: var(--line); }
+  .site { width: 100%; text-align: left; background: transparent; border: 0; padding: 8px 10px 4px; cursor: pointer; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 8px; }
+  .site .n { font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .site .m { font-size: 12.5px; color: var(--ink-3); grid-column: 1; }
+  .site .pill { grid-column: 2; grid-row: 1 / span 2; align-self: center; }
+  .acts { display: none; flex-wrap: wrap; gap: 4px 12px; padding: 0 10px 8px; }
+  .siterow:hover .acts, .siterow:focus-within .acts, .siterow.sel .acts { display: flex; }
+  @media (hover: none) { .acts { display: flex; } }
+  .acts a { font-size: 12.5px; color: var(--cobalt); }
+  .empty { color: var(--ink-3); font-size: 13.5px; padding: 6px 10px; }
+  .rail .hint { padding: 0 14px 10px; min-height: 1.5em; }
+
+  /* workspace */
+  .work { overflow: auto; padding: 18px 22px 22px; display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+  .card, .panel { background: var(--raised); border: 1px solid var(--line); border-radius: var(--r); }
+  .card { padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+  .state { display: flex; align-items: center; gap: 10px; font-size: 16px; font-weight: 600; min-width: 0; }
+  .state .t { overflow-wrap: anywhere; }
+  .ruler { height: 14px; position: relative; border-radius: 2px; background: repeating-linear-gradient(90deg, var(--line) 0 2px, transparent 2px 12px); }
+  .ruler::before { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: var(--line-2); border-radius: 2px; }
+  .ruler i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; transition: width .4s ease; overflow: hidden; background: repeating-linear-gradient(90deg, var(--cobalt) 0 2px, transparent 2px 12px); }
+  .ruler i::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: var(--cobalt); border-radius: 2px; }
+  .ruler.done i { background: repeating-linear-gradient(90deg, var(--ok) 0 2px, transparent 2px 12px); }
+  .ruler.done i::after { background: var(--ok); }
+  .kpis { display: flex; flex-wrap: wrap; gap: 6px 28px; margin: 0; }
+  .kpis div { display: flex; align-items: baseline; gap: 6px; }
+  .kpis dt { font-size: 13px; color: var(--ink-3); }
+  .kpis dd { margin: 0; font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .kpis .bad dd.has { color: var(--bad); }
+  .meta { margin: 0; font-size: 13px; color: var(--ink-2); display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
+  .meta:empty { display: none; } .meta b { color: var(--ink); font-weight: 600; }
+  .btn-row { display: flex; gap: 8px; flex-wrap: wrap; }
+  .open { display: none; }
+
+  .start { margin: auto; max-width: 560px; text-align: center; padding: 24px 8px; }
+  .start h1 { font-size: 24px; margin-bottom: 6px; }
+  .start p { color: var(--ink-2); margin: 0 0 18px; }
+  .start ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; text-align: left; }
+  .start li { display: flex; gap: 12px; align-items: baseline; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r); background: var(--raised); }
+  .start li b { color: var(--cobalt); }
+  .start li span { color: var(--ink-2); font-size: 14px; }
+
+  .phead { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .phead h1 { font-size: 20px; overflow-wrap: anywhere; }
+  .phead .btn-row { margin-left: auto; align-items: center; gap: 14px; }
+  .panel > .ptop { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+  .panel > .ptop h2 { font-size: 14px; margin-right: auto; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; }
+  .seg button { background: transparent; border: 0; padding: 4px 12px; font-size: 13px; cursor: pointer; color: var(--ink-2); }
+  .seg button + button { border-left: 1px solid var(--line); }
+  .seg button[aria-pressed="true"] { background: var(--cobalt-soft); color: var(--cobalt); font-weight: 600; }
+  .stage { background: var(--line-2); padding: 12px; display: flex; justify-content: center; }
+  .frame { width: 100%; height: min(60vh, 560px); min-height: 280px; border: 1px solid var(--line); border-radius: 4px; background: #fff; transition: width .25s ease; max-width: 100%; }
+  .cmsbody { padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; }
+  details.adv { border: 1px solid var(--line); border-radius: var(--r); }
+  details.adv summary { cursor: pointer; padding: 9px 12px; font-weight: 600; font-size: 14px; }
+  .advbody { padding: 4px 12px 12px; display: flex; flex-direction: column; gap: 12px; }
+  .field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  .field > label { font-size: 13px; font-weight: 600; color: var(--ink-2); }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .input-btn { display: flex; gap: 8px; } .input-btn input { flex: 1; min-width: 0; }
+  .opts { display: flex; flex-wrap: wrap; gap: 6px 18px; }
+  .opts label { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; cursor: pointer; }
+  .opts input { width: 16px; height: 16px; accent-color: var(--cobalt); }
+
+  /* options, report, compare */
+  textarea { width: 100%; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--r); background: var(--raised); outline: none; resize: vertical; font: 13px/1.5 var(--mono); }
+  textarea:focus-visible { border-color: var(--cobalt); box-shadow: 0 0 0 3px var(--cobalt-soft); outline: none; }
+  /* options popover: floats over the page instead of pushing it down */
+  .optpanel { position: fixed; top: 58px; right: 16px; z-index: 30; width: min(560px, calc(100vw - 24px)); max-height: calc(100vh - 76px); overflow: auto;
+              background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); padding: 12px 16px 14px; }
+  .opthead { display: flex; align-items: center; justify-content: space-between; }
+  .opthead h2 { font-size: 16px; }
+  .optgroup { border: 0; border-top: 1px solid var(--line); margin: 12px 0 0; padding: 12px 0 0; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+  .optgroup legend { font-weight: 700; font-size: 13.5px; padding: 0 8px 0 0; color: var(--ink-2); }
+  .optrow { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .optsum { color: var(--ink-3); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 38ch; }
+  @media (max-width: 1100px) { .optsum { display: none; } }
+  @media (max-width: 560px) { .optpanel { left: 8px; right: 8px; width: auto; } .optrow { grid-template-columns: 1fr; } }
+
+  /* project tabs */
+  .ptabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); margin: 14px 0; overflow-x: auto; overflow-y: hidden; }
+  .ptab { background: none; border: 0; padding: 9px 16px; cursor: pointer; color: var(--ink-3); font-weight: 600;
+          display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+  .ptab:hover { background: var(--line-2); }
+  .ptab[aria-selected="true"] { color: var(--ink); box-shadow: inset 0 -2px 0 var(--cobalt); }   /* inset, so it never overflows the bar */
+  .tabbadge { font-size: 12px; font-weight: 700; padding: 1px 7px; border-radius: 99px; background: var(--line-2); color: var(--ink-2); }
+  .tabbadge.err { background: var(--bad-soft); color: var(--bad); } .tabbadge.ok { background: var(--ok-soft); color: var(--ok); }
+  .repsummary { color: var(--ink-3); font-size: 13.5px; margin-right: auto; }
+  .cmpsel { width: auto; max-width: 260px; height: 32px; }
+  #cmpMsg, #cmpSummary { margin: 0; font-size: 14px; } #cmpSummary { font-weight: 600; }
+  #cmpMode { margin-top: 4px; } #cmpView { margin-top: 10px; }
+  .cmpgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  @media (max-width: 700px) { .cmpgrid { grid-template-columns: 1fr; } }
+  .cmpfig { margin: 0; } .cmpfig figcaption { font-size: 13px; font-weight: 600; margin-bottom: 4px; color: var(--ink-2); }
+  .cmpscroll { max-height: 70vh; overflow: auto; border: 1px solid var(--line); border-radius: 4px; background: #fff; }
+  .cmpscroll img, .cmpscroll canvas { display: block; width: 100%; height: auto; }
+  .cmpswipe { position: relative; }
+  .cmpswipe img { display: block; width: 100%; height: auto; }
+  .cmpswipe img.top { position: absolute; top: 0; left: 0; clip-path: inset(0 calc(100% - var(--pos)) 0 0); }
+  #cmpView input[type=range] { width: 100%; }
+  .repsum { cursor: pointer; padding: 10px 14px; } .repsum span { color: var(--ink-3); font-size: 13.5px; margin-left: 8px; }
+  .repsec { border: 1px solid var(--line); border-radius: var(--r); margin-bottom: 8px; }
+  .repsec summary { cursor: pointer; padding: 8px 12px; font-weight: 600; font-size: 14px; }
+  .repsec .hint { padding: 0 12px; }
+  .replist { list-style: none; margin: 6px 0 8px; padding: 0 12px; font-size: 13px; display: flex; flex-direction: column; gap: 3px; overflow-wrap: anywhere; }
+  .replist span { color: var(--ink-3); }
+
+  /* bottom drawer */
+  .drawer { flex: none; background: var(--panel); border-top: 1px solid var(--line); }
+  .dbar { display: flex; align-items: center; gap: 10px; padding: 6px 14px; min-height: 40px; }
+  .dbar .sum { flex: 1; min-width: 0; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dgrip { height: 9px; cursor: ns-resize; touch-action: none; position: relative; border-top: 1px solid var(--line); }
+  .dgrip::after { content: ""; position: absolute; left: 50%; top: 3px; width: 44px; height: 3px; margin-left: -22px; border-radius: 2px; background: var(--line); }
+  .dgrip:hover::after, .dgrip:focus-visible::after { background: var(--cobalt); }
+  .dpanel { border-top: 1px solid var(--line); height: var(--drawer-h, 180px); display: flex; flex-direction: column; background: var(--console); color: var(--console-ink); }
+  .dtabs { display: flex; align-items: center; gap: 4px; padding: 6px 10px; background: var(--console-2); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  .dtab { background: transparent; border: 1px solid transparent; border-radius: 4px; padding: 3px 12px; font-size: 13px; cursor: pointer; color: var(--console-dim); }
+  .dtab[aria-selected="true"] { background: var(--raised); color: var(--cobalt); border-color: var(--line); font-weight: 600; }
+  .filters { display: flex; gap: 4px; margin-left: auto; }
+  .filter { background: transparent; border: 1px solid transparent; color: var(--console-dim); border-radius: 4px; padding: 3px 10px; font-size: 13px; cursor: pointer; }
+  .filter:hover { color: var(--console-ink); }
+  .filter[aria-pressed="true"] { background: var(--raised); color: var(--cobalt); border-color: var(--line); }
+  .log { flex: 1; overflow: auto; padding: 8px; font: 12.5px/1.65 var(--mono); min-height: 0; }
+  .log:empty::before { content: attr(data-empty); color: var(--console-dim); font-family: var(--ui); font-size: 14px; display: block; padding: 18px 12px; }
+  .line { display: flex; gap: 10px; padding: 1px 4px; border-radius: 3px; }
+  .line:hover { background: var(--line-2); }
+  .k { flex: none; width: 54px; font-size: 11.5px; text-align: center; border-radius: 3px; height: 19px; line-height: 19px; margin-top: 1px; }
+  .k-page { background: var(--ok-soft); color: var(--ok); } .k-asset { background: var(--cobalt-soft); color: var(--cobalt); }
+  .k-fail { background: var(--bad-soft); color: var(--bad); } .k-info { background: var(--line-2); color: var(--console-dim); }
+  .msg { overflow-wrap: anywhere; } .msg small { color: var(--console-dim); font-size: inherit; }
+  .hide-page .l-page, .hide-asset .l-asset, .hide-fail .l-fail, .hide-info .l-info { display: none; }
+  .plog { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .plog .st { color: var(--cobalt); font-weight: 700; margin-top: 6px; }
+  .plog .er { color: var(--bad); } .plog .dv { color: var(--console-dim); } .plog .ok { color: var(--ok); font-weight: 700; }
+
+  /* toasts */
+  .toasts { position: fixed; right: 16px; bottom: 56px; display: flex; flex-direction: column; gap: 8px; z-index: 20; max-width: min(380px, calc(100vw - 32px)); }
+  .toast { background: var(--raised); border: 1px solid var(--line); border-left: 4px solid var(--cobalt); border-radius: var(--r); box-shadow: var(--shadow);
+           padding: 10px 12px; display: flex; gap: 10px; align-items: flex-start; font-size: 14px; animation: rise .2s ease; }
+  .toast.ok { border-left-color: var(--ok); } .toast.err { border-left-color: var(--bad); }
+  .toast span { flex: 1; overflow-wrap: anywhere; }
+  .toast button { background: none; border: 0; cursor: pointer; color: var(--ink-3); font-size: 16px; line-height: 1; padding: 0 2px; }
+  @keyframes rise { from { opacity: 0; transform: translateY(6px); } }
+
+  @media (max-width: 900px) {
+    body { overflow: auto; }
+    .bar { flex-wrap: wrap; } .quick { order: 3; flex-basis: 100%; flex-wrap: wrap; }
+    .shell { grid-template-columns: 1fr; }
+    .rail { border-right: 0; border-bottom: 1px solid var(--line); max-height: 38vh; }
+    .work { padding: 14px; overflow: visible; }
+    .drawer { position: sticky; bottom: 0; }
+    .toasts { bottom: 60px; right: 8px; }
+  }
+  @media (max-width: 480px) { .two { grid-template-columns: 1fr; } .maxbox span { display: none; } }
+  @media (prefers-reduced-motion: reduce) {
+    .dot.run, .toast { animation: none; } .ruler i, .frame { transition: none; }
+  }
+  /* Workspace hierarchy and narrow-screen controls */
+  .work { background: linear-gradient(155deg, var(--cobalt-soft), transparent 360px), var(--paper); }
+  .card, .panel { border-radius: 12px; box-shadow: 0 2px 8px rgba(14, 33, 55, .06); }
+  .card { padding: clamp(16px, 2vw, 26px); gap: 16px; }
+  .state { font-size: clamp(18px, 2vw, 24px); line-height: 1.25; }
+  .kpis { gap: 8px; }
+  .kpis div { background: var(--panel); border-radius: 8px; padding: 6px 12px; }
+  .kpis dd { font-variant-numeric: tabular-nums; }
+  .siterow.sel { background: var(--cobalt-soft); box-shadow: inset 3px 0 var(--cobalt); }
+  .empty { margin: 8px 0; padding: 16px; border: 1px dashed var(--line); border-radius: 8px; }
+  @media (max-width: 560px) {
+    .quick #url { flex-basis: 100%; }
+    .quick .btn, .quick #url { min-height: 44px; }
+  }
+  .library-title { font-size: 18px; letter-spacing: -.025em; padding: 16px 14px 0; }
+  .siterow { margin-bottom: 3px; }
+  .site { padding-block: 10px 6px; }
+  .brand { letter-spacing: -.035em; }
+  .bar .brand { margin-right: auto; }
+  .work { background: radial-gradient(ellipse at 50% 35%, var(--cobalt-soft), transparent 68%), var(--paper); }
+  .work:has(> .start:not([hidden])) { padding: 0; }
+  .start { width: 100%; max-width: none; margin: 0; flex: 1; padding: clamp(16px, 2vw, 28px);
+    text-align: left; background: var(--raised); border: 1px solid var(--line);
+    border: 0; border-radius: 0; box-shadow: none; }
+  .start::before { content: ""; display: block; width: 30px; height: 26px; border: 2px solid var(--cobalt);
+    border-radius: 5px; box-shadow: 7px 7px 0 var(--cobalt-soft); margin-bottom: 26px; }
+  .start h1 { font: 650 clamp(20px, 2vw, 24px)/1.2 "Segoe UI", sans-serif; letter-spacing: -.04em; }
+  .start p { margin: 12px 0 24px; }
+  .start .quick { display: flex; flex-wrap: wrap; }
+  .start .quick input, .start .quick button { height: 44px; }
+  #cloneCard { width: min(100%, 760px); margin-inline: auto; gap: 18px; }
+  #cloneCard .ruler { height: 6px; border-radius: 99px; overflow: hidden; background: var(--line-2); }
+  #cloneCard .ruler i { background: var(--cobalt); border-radius: inherit; }
+  #cloneCard .ruler.done i { background: var(--ok); }
+  #cloneCard .ruler::before, #cloneCard .ruler i::after { content: none; }
+  #cloneCard .kpis { gap: 12px 28px; }
+  #cloneCard .kpis div { background: transparent; padding: 0; }
+  #cloneCard .bad:not(:has(.has)) { display: none; }
+  .clone-details { border-top: 1px solid var(--line-2); padding-top: 12px; font-size: 13px; color: var(--ink-2); }
+  .clone-details summary { cursor: pointer; width: fit-content; }
+  .clone-details[open] .meta { margin-top: 10px; }
+  body:has(#go:disabled) .bar .quick { display: none; }
+  .start-config { display: flex; align-items: end; justify-content: space-between; gap: 12px; margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line-2); }
+  .start-config .field { width: 130px; }
+  .start .optpanel { position: static; width: 100%; max-height: none; overflow: visible; text-align: left; margin-top: 14px; padding: 0; border: 0; box-shadow: none; background: transparent; }
+  .start .optpanel p { margin: 0; }
+  .start:has(.optpanel:not([hidden])) { margin-block: 0 auto; }
+</style>
+</head>
+<body>
+<header class="bar">
+  <div class="brand">
+    <svg width="24" height="24" viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3" fill="none" stroke="var(--cobalt)" stroke-width="2.5"/><rect x="11" y="11" width="18" height="18" rx="3" fill="var(--cobalt)"/></svg>
+    Cloner
+  </div>
+  <div class="quick" id="cloneControls" role="group" aria-label="Clone a website">
+    <label class="sr" for="url">Website address</label>
+    <input id="url" type="url" inputmode="url" placeholder="Website URL" autocomplete="off" spellcheck="false">
+    <button class="btn" id="go" type="button">Clone</button>
+
+  </div>
+  
+  <button class="btn quiet sm" id="optsToggle" type="button" aria-expanded="false" aria-controls="opts" title="Pages, JavaScript, politeness and login">Options</button>
+  <button class="btn quiet sm" id="theme" type="button" aria-pressed="false" title="Switch to the dark theme">Dark</button>
+</header>
+
+<section class="optpanel" id="opts" role="dialog" aria-label="Clone options" hidden>
+  <div class="opthead"><h2>Clone options</h2><button class="btn quiet sm" id="optsClose" type="button" aria-label="Close options">Close</button></div>
+
+  <fieldset class="optgroup"><legend>Basics</legend>
+    <div class="optrow">
+      <div class="field" id="pageLimit"><label for="max">Maximum pages</label><input id="max" type="number" value="20" min="1" max="1000" step="1"></div>
+      <div class="field"><label for="render">JavaScript</label>
+        <select id="render"><option value="auto">Auto</option><option value="always">Always</option><option value="never">Never</option></select></div>
+    </div>
+    <p class="hint">Auto starts the headless browser only when a site draws its pages with JavaScript. Never is fastest. Always is slowest but most faithful.</p>
+    <label class="toggle" title="Copies fade-in and slide-in effects that play as you scroll, so nothing stays invisible in the clone"><input type="checkbox" id="oAnim" checked><span>Rebuild scroll animations</span></label>
+    <label class="toggle" title="Keep the page's own scripts so menus and tabs keep working offline. Some sites may redraw or break."><input type="checkbox" id="keep"><span>Keep scripts</span></label>
+    <p class="hint">Keeping scripts makes menus and tabs work offline but some sites redraw or break, and it turns off the scroll animation rebuild.</p>
+  </fieldset>
+
+  <fieldset class="optgroup"><legend>Politeness</legend>
+    <div class="optrow">
+      <div class="field"><label for="oWorkers">Pages at once</label><input id="oWorkers" type="number" min="1" max="6" step="1" value="3"></div>
+      <div class="field"><label for="oDelay">Delay between pages (ms)</label><input id="oDelay" type="number" min="0" max="10000" step="50" value="200"></div>
+    </div>
+    <label class="toggle" title="Skip pages that the site's robots.txt asks crawlers not to copy"><input type="checkbox" id="oRobots" checked><span>Respect robots.txt</span></label>
+    <p class="hint">Also honours its Crawl-delay. Turn off only for sites you are allowed to copy.</p>
+    <div class="field"><label for="oUa">User agent</label><input id="oUa" type="text" maxlength="300" placeholder="Leave empty to use Cloner's own" autocomplete="off" spellcheck="false"></div>
+  </fieldset>
+
+  <fieldset class="optgroup"><legend>Login</legend>
+    <div class="field"><label for="oCookie">Login cookie</label><input id="oCookie" type="password" autocomplete="off" spellcheck="false" placeholder="session=abc123; other=value"></div>
+    <div class="field"><label for="oHeaders">Extra headers</label><textarea id="oHeaders" rows="3" spellcheck="false" placeholder="Authorization: Bearer your-token&#10;X-Api-Key: value"></textarea></div>
+    <p class="hint">Sent only to the site you clone and kept in memory while the clone runs. Never saved, so paste them again when you refresh.</p>
+  </fieldset>
+</section>
+
+<div class="shell">
+  <aside class="rail" aria-label="Cloned sites">
+    <h2 class="library-title">Site library</h2>
+    <div class="rail-head">
+      <label class="sr" for="siteSearch">Search cloned sites</label>
+      <input id="siteSearch" type="search" placeholder="Search sites" autocomplete="off">
+      <span class="count" id="libCount"></span>
+    </div>
+    <ul class="sites" id="sites"></ul>
+    <p class="hint" id="libMsg" role="status" aria-live="polite"></p>
+  </aside>
+
+  <main class="work" id="work">
+    <section class="start" id="quickstart" aria-labelledby="qsTitle">
+      <h1 id="qsTitle">Clone your first site</h1>
+      <p>Create a local copy you can preview and turn into an editable CMS.</p>
+      <div class="start-config" id="startConfig"></div>
+    </section>
+
+    <section class="card" id="cloneCard" aria-label="Clone progress" hidden>
+      <div class="row">
+        <div class="state" role="status" aria-live="polite" aria-atomic="true"><span class="dot" id="dot"></span><span class="t" id="statusText">Ready to clone</span></div>
+        <div class="btn-row">
+    <button class="btn danger sm" id="stopClone" type="button" hidden>Stop clone</button>
+          <a id="view" class="btn sm open" target="_blank" rel="noopener noreferrer">Open clone</a>
+          <button class="btn quiet sm" id="dismiss" type="button" hidden>Dismiss</button>
+        </div>
+      </div>
+      <div class="ruler" id="ruler" role="progressbar" aria-label="Pages cloned" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="bar"></i></div>
+      <dl class="kpis">
+        <div><dt>Pages</dt><dd id="sPages">0</dd></div>
+        <div><dt>Files</dt><dd id="sAssets">0</dd></div>
+        <div class="bad"><dt>Errors</dt><dd id="sErr">0</dd></div>
+        <div><dt>Elapsed</dt><dd id="sTime">0s</dd></div>
+      </dl>
+      <details class="clone-details"><summary>Transfer details</summary><div class="meta"><div id="current"></div><div id="folder"></div></div></details>
+    </section>
+
+    <section id="project" hidden aria-label="Selected site">
+      <div class="phead">
+        <h1 id="pTitle"></h1><span class="pill" id="pPill"></span>
+        <div class="btn-row">
+          <button class="linkbtn" id="refresh" type="button" title="Copy the site again with the same settings">Refresh</button>
+          <a id="dl" class="linkbtn" download>Download ZIP</a>
+          <button class="linkbtn danger" id="delSite" type="button">Delete</button>
+        </div>
+      </div>
+
+      <div class="ptabs" id="ptabs" role="tablist" aria-label="Site tools">
+        <button class="ptab" role="tab" id="ptab-preview" data-tab="preview" aria-controls="pp-preview" aria-selected="true" type="button">Preview</button>
+        <button class="ptab" role="tab" id="ptab-compare" data-tab="compare" aria-controls="comparePanel" aria-selected="false" tabindex="-1" type="button">Compare</button>
+        <button class="ptab" role="tab" id="ptab-report" data-tab="report" aria-controls="reportPanel" aria-selected="false" tabindex="-1" type="button">Report <span class="tabbadge" id="repBadge" hidden></span></button>
+        <button class="ptab" role="tab" id="ptab-cms" data-tab="cms" aria-controls="pp-cms" aria-selected="false" tabindex="-1" type="button">CMS <span class="tabbadge" id="cmsBadge" hidden></span></button>
+      </div>
+
+      <div class="panel" id="pp-preview" data-ptab="preview" role="tabpanel" aria-labelledby="ptab-preview">
+        <div class="ptop">
+          <h2>Live preview</h2>
+          <div class="seg" id="vp" role="group" aria-label="Preview width">
+            <button type="button" data-w="100%" aria-pressed="true">Desktop</button>
+            <button type="button" data-w="768px" aria-pressed="false">Tablet</button>
+            <button type="button" data-w="390px" aria-pressed="false">Mobile</button>
+          </div>
+          <button class="btn quiet sm" id="reload" type="button">Reload preview</button>
+          <a class="btn quiet sm" id="newtab" target="_blank" rel="noopener noreferrer">Open in new tab</a>
+        </div>
+        <div class="stage"><iframe class="frame" id="frame" title="Preview of the cloned site" sandbox="allow-scripts allow-forms allow-popups allow-modals" referrerpolicy="no-referrer"></iframe></div>
+      </div>
+
+      <div class="panel" id="comparePanel" data-ptab="compare" role="tabpanel" aria-labelledby="ptab-compare" hidden>
+        <div class="ptop">
+          <h2>Compare with original</h2>
+          <select id="cmpPage" class="cmpsel" aria-label="Page to compare"></select>
+          <div class="seg" id="cmpWidth" role="group" aria-label="Screenshot width">
+            <button type="button" data-w="390" aria-pressed="false">Mobile</button>
+            <button type="button" data-w="768" aria-pressed="false">Tablet</button>
+            <button type="button" data-w="1366" aria-pressed="true">Desktop</button>
+          </div>
+          <button class="btn quiet sm" id="cmpGo" type="button">Compare</button>
+        </div>
+        <div class="cmsbody">
+          <p class="hint" id="cmpHint"></p>
+          <p id="cmpMsg" role="status" aria-live="polite"></p>
+          <p id="cmpSummary" role="status" aria-live="polite"></p>
+          <div class="seg" id="cmpMode" role="group" aria-label="Comparison view" hidden>
+            <button type="button" data-m="side" aria-pressed="true">Side by side</button>
+            <button type="button" data-m="swipe" aria-pressed="false">Swipe</button>
+            <button type="button" data-m="diff" aria-pressed="false">Differences</button>
+          </div>
+          <div id="cmpView"></div>
+        </div>
+      </div>
+
+      <div class="panel" id="reportPanel" data-ptab="report" role="tabpanel" aria-labelledby="ptab-report" hidden>
+        <div class="ptop">
+          <h2>Clone report</h2>
+          <span class="repsummary" id="reportSummary"></span>
+          <a id="reportDl" class="linkbtn" download hidden>Download report (JSON)</a>
+        </div>
+        <div class="cmsbody"><div id="reportBody"></div></div>
+      </div>
+
+      <div class="panel" id="pp-cms" data-ptab="cms" role="tabpanel" aria-labelledby="ptab-cms" hidden>
+        <div class="ptop">
+          <h2>CMS</h2>
+          <div class="btn-row" id="pLinks" style="display:none">
+            <a id="pSiteLink" class="btn quiet sm" target="_blank" rel="noopener noreferrer">Open website</a>
+            <a id="pAdminLink" class="btn quiet sm" target="_blank" rel="noopener noreferrer">Open /admin</a>
+            <button class="btn danger sm" id="pStop" type="button">Stop server</button>
+          </div>
+        </div>
+        <div class="cmsbody">
+          <div class="row">
+            <div class="state" role="status" aria-live="polite" aria-atomic="true"><span class="dot" id="pDot"></span><span class="t" id="pStatus">Ready to build</span></div>
+            <div class="btn-row">
+              <a id="pZip" class="btn quiet sm open" download>Download CMS ZIP</a>
+              <button class="btn danger sm" id="pCancel" type="button" hidden>Cancel build</button>
+              <button class="btn" id="pGo" type="button">Build &amp; Launch CMS</button>
+            </div>
+          </div>
+          <div class="meta" id="pProj"></div>
+          <details class="adv" id="adv">
+            <summary>Database &amp; build settings</summary>
+            <div class="advbody">
+              <div class="two">
+                <div class="field"><label for="pDb">Database</label>
+                  <select id="pDb"><option value="sqlite">SQLite (no setup)</option><option value="postgres">PostgreSQL</option><option value="mongodb">MongoDB</option></select></div>
+                <div class="field"><label for="pPort">Dev server port</label><input id="pPort" type="number" value="3000" min="1024" max="65535"></div>
+              </div>
+              <div class="field" id="pUrlField" hidden>
+                <label for="pUrl">Connection string</label>
+                <div class="input-btn"><input id="pUrl" type="password" autocomplete="off" spellcheck="false"><button class="btn quiet sm" id="pShow" type="button" aria-pressed="false">Show</button></div>
+                <p class="hint" id="pHint"></p>
+              </div>
+              <div class="opts">
+                <label><input type="checkbox" id="pInstall" checked> Install packages</label>
+                <label><input type="checkbox" id="pSeed" checked> Fill the database</label>
+                <label><input type="checkbox" id="pStart" checked> Start the dev server</label>
+              </div>
+            </div>
+          </details>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<section class="drawer" aria-label="Activity and build output">
+  <div class="dgrip" id="grip" role="separator" aria-orientation="horizontal" aria-label="Resize the log panel (drag, or use the arrow keys)" aria-valuemin="120" aria-valuenow="180" tabindex="0" hidden></div>
+  <div class="dbar">
+    <span class="dot" id="sumDot"></span>
+    <span class="sum" id="sumText" role="status" aria-live="polite">Idle</span>
+    <button class="btn quiet sm" id="logToggle" type="button" aria-expanded="false" aria-controls="logPanel">Logs</button>
+  </div>
+  <div class="dpanel" id="logPanel" hidden>
+    <div class="dtabs" role="tablist" aria-label="Log">
+      <button class="dtab" role="tab" id="tabLogClone" aria-controls="cloneLogBox" aria-selected="true" type="button">Clone activity</button>
+      <button class="dtab" role="tab" id="tabLogCms" aria-controls="cmsLogBox" aria-selected="false" tabindex="-1" type="button">CMS build output</button>
+      <div class="filters" id="chips" role="group" aria-label="Filter activity">
+        <button class="filter" data-f="all" aria-pressed="true" type="button">All</button>
+        <button class="filter" data-f="page" aria-pressed="false" type="button">Pages</button>
+        <button class="filter" data-f="asset" aria-pressed="false" type="button">Files</button>
+        <button class="filter" data-f="fail" aria-pressed="false" type="button">Errors</button>
+      </div>
+    </div>
+    <div class="log" id="out" role="tabpanel" aria-labelledby="tabLogClone" data-empty="Nothing running. Paste a web address above and press Enter."></div>
+    <div class="log plog" id="pOut" role="tabpanel" aria-labelledby="tabLogCms" data-empty="Nothing running. Select a site and choose Build &amp; Launch CMS." hidden></div>
+  </div>
+</section>
+
+<div class="toasts" id="toasts" role="status" aria-live="polite"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const bold = t => Object.assign(document.createElement('b'), { textContent: t });
+const MAX_LINES = 2000;       // log lines kept in the page; older ones scroll away
+let sites = [], sitesError = null, selected = null, previewKey = null, filterText = '';
+const clone = { phase: 'idle', id: null, stop: null, pages: 0, max: 0, assets: 0, errors: 0, start: 0, dismissed: false };
+let build = null;             // { site, stop, running } for the Payload job started from this page
+let lastMsg = { text: '', kind: '' };
+
+/* ---------- Server calls: always check res.ok, always give a readable error ---------- */
+async function api(path, opts) {
+  let res;
+  try { res = await fetch(path, opts); }
+  catch (e) { const err = new Error('Cannot reach the Cloner server. Is it still running?'); err.network = true; throw err; }
+  let body = null;
+  try { body = await res.json(); } catch (e) { /* not JSON */ }
+  if (!res.ok) { const err = new Error((body && body.error) || `The server answered with HTTP ${res.status}`); err.status = res.status; throw err; }
+  if (!body || typeof body !== 'object') throw new Error('The server sent a response this page does not understand');
+  if (body.error && !Array.isArray(body.log)) throw new Error(body.error);
+  return body;
+}
+const post = (path, data) => api(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
+
+/* Polls /status. handle(s) returns true when finished. fail(err) runs when the job is gone or the server is
+   unreachable, so the caller can re-enable its buttons. A few network blips are retried. */
+function startPolling(id, interval, handle, fail) {
+  let since = 0, busy = false, failures = 0, stopped = false;
+  const stop = () => { stopped = true; clearInterval(timer); };
+  const tick = async () => {
+    if (busy || stopped) return;
+    busy = true;
+    try {
+      const s = await api(`/status?id=${encodeURIComponent(id)}&since=${since}`);
+      failures = 0; since = s.next;
+      if (!stopped && handle(s) === true) stop();
+    } catch (e) {
+      if (e.status === 404) { stop(); fail(new Error('The server no longer has this job. It may have restarted.')); }
+      else if ((e.status && e.status < 500) || ++failures >= 5) { stop(); fail(e); }
+    }
+    busy = false;
+  };
+  const timer = setInterval(tick, interval);
+  return stop;
+}
+
+function trimLines(box, max) { while (box.childElementCount > max) box.firstElementChild.remove(); }
+function fmtTime(s) { return s < 60 ? s + 's' : Math.floor(s / 60) + 'm ' + String(s % 60).padStart(2, '0') + 's'; }
+const since = start => fmtTime(Math.round((Date.now() - start) / 1000));
+function timeAgo(iso) {
+  const t = Date.parse(iso); if (!t) return '';
+  const m = Math.round((Date.now() - t) / 60000);
+  if (m < 1) return 'just now'; if (m < 60) return m + ' min ago';
+  const hr = Math.round(m / 60); if (hr < 48) return hr + ' h ago';
+  return Math.round(hr / 24) + ' d ago';
+}
+const viewUrl = s => s.view || '/view/' + encodeURIComponent(s.site) + '/';
+
+/* ---------- Toasts ---------- */
+function toast(text, kind) {
+  const box = $('toasts');
+  const t = document.createElement('div'); t.className = 'toast ' + (kind || '');
+  const m = document.createElement('span'); m.textContent = text;
+  const x = document.createElement('button'); x.type = 'button'; x.textContent = '×'; x.setAttribute('aria-label', 'Dismiss notification');
+  x.onclick = () => t.remove();
+  t.append(m, x); box.appendChild(t);
+  while (box.childElementCount > 4) box.firstElementChild.remove();
+  setTimeout(() => t.remove(), 6500);
+}
+
+/* ---------- Theme ---------- */
+function applyTheme(theme) {
+  const dark = theme === 'dark';
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  document.querySelector('meta[name=color-scheme]').content = dark ? 'dark' : 'light';
+  $('theme').textContent = dark ? 'Light' : 'Dark';
+  $('theme').setAttribute('aria-pressed', dark);
+  $('theme').title = dark ? 'Switch to the light theme' : 'Switch to the dark theme';
+}
+$('theme').onclick = () => {
+  const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+  applyTheme(next);
+  try { localStorage.setItem('cloner-theme', next); } catch (e) { /* storage blocked: the choice just lasts for this visit */ }
+};
+applyTheme(document.documentElement.dataset.theme);
+
+/* ---------- Bottom drawer ---------- */
+let drawerManual = false;   // true once the user opened or switched the log themselves; then it is left alone
+function setDrawer(open, tab) {
+  $('logPanel').hidden = !open;
+  $('grip').hidden = !open;
+  $('logToggle').setAttribute('aria-expanded', open);
+  $('logToggle').textContent = open ? 'Hide logs' : 'Logs';
+  if (open && tab) setLogTab(tab);
+}
+function setLogTab(tab) {
+  const c = tab === 'clone';
+  $('tabLogClone').setAttribute('aria-selected', c); $('tabLogClone').tabIndex = c ? 0 : -1;
+  $('tabLogCms').setAttribute('aria-selected', !c);  $('tabLogCms').tabIndex = c ? -1 : 0;
+  $('out').hidden = !c; $('pOut').hidden = c; $('chips').hidden = !c;
+}
+function autoCollapse() { if (!drawerManual && !$('logPanel').hidden) setDrawer(false); }   // a job went fine: get out of the way
+$('logToggle').onclick = () => { const open = $('logPanel').hidden; drawerManual = open; setDrawer(open); };   // closing it by hand hands control back to Cloner
+$('tabLogClone').onclick = () => { drawerManual = true; setLogTab('clone'); };
+$('tabLogCms').onclick = () => { drawerManual = true; setLogTab('cms'); };
+
+/* resizable log panel: drag the grip, or focus it and use the arrow keys; the height is remembered */
+const DRAWER_KEY = 'cloner-drawer-h', DRAWER_MIN = 120;
+const drawerMax = () => Math.round(window.innerHeight * 0.7);
+function drawerHeight() { return parseInt(getComputedStyle(document.documentElement).getPropertyValue('--drawer-h'), 10) || 180; }
+function setDrawerHeight(px, save) {
+  px = Math.max(DRAWER_MIN, Math.min(drawerMax(), Math.round(px)));
+  document.documentElement.style.setProperty('--drawer-h', px + 'px');
+  $('grip').setAttribute('aria-valuenow', px); $('grip').setAttribute('aria-valuemax', drawerMax());
+  if (save) { try { localStorage.setItem(DRAWER_KEY, String(px)); } catch (e) { /* storage blocked */ } }
+}
+$('grip').addEventListener('pointerdown', e => {
+  if (e.button !== 0) return;
+  e.preventDefault();
+  const y0 = e.clientY, h0 = drawerHeight();
+  try { $('grip').setPointerCapture(e.pointerId); } catch (err) { /* not capturable: the window listeners below still follow the drag */ }
+  document.body.style.userSelect = 'none';
+  $('frame').style.pointerEvents = 'none';   // the preview would swallow the mouse moves while the pointer is over it
+  const move = ev => setDrawerHeight(h0 + (y0 - ev.clientY), false);
+  const up = () => {
+    window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up);
+    document.body.style.userSelect = ''; $('frame').style.pointerEvents = ''; setDrawerHeight(drawerHeight(), true);
+  };
+  window.addEventListener('pointermove', move); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
+});
+$('grip').addEventListener('keydown', e => {
+  const step = e.shiftKey ? 80 : 24;
+  const next = { ArrowUp: drawerHeight() + step, ArrowDown: drawerHeight() - step, Home: DRAWER_MIN, End: drawerMax() }[e.key];
+  if (next === undefined) return;
+  e.preventDefault(); setDrawerHeight(next, true);
+});
+window.addEventListener('resize', () => setDrawerHeight(drawerHeight(), false));
+document.querySelector('.dtabs').addEventListener('keydown', e => {
+  if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+  const toCms = $('tabLogClone').getAttribute('aria-selected') === 'true';
+  setLogTab(toCms ? 'cms' : 'clone'); (toCms ? $('tabLogCms') : $('tabLogClone')).focus();
+});
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  if (!$('opts').hidden) { setOptions(false); $('optsToggle').focus(); return; }   // the options popover closes first
+  if (!$('logPanel').hidden) { drawerManual = false; setDrawer(false); $('logToggle').focus(); }
+});
+
+function renderSummary() {
+  let text = lastMsg.text || 'Idle', kind = lastMsg.kind;
+  if (clone.phase === 'running') { text = 'Clone running'; kind = 'run'; }
+  else if (build && build.running) { text = `${build.site}: ${build.text || 'Building CMS…'}`; kind = 'run'; }
+  $('sumText').textContent = text; $('sumDot').className = 'dot ' + (kind || '');
+}
+
+/* ---------- Clone ---------- */
+function setStatus(text, kind) {
+  $('statusText').textContent = text; $('dot').className = 'dot ' + (kind || '');
+  lastMsg = { text, kind }; renderSummary();
+}
+function setBar(pct, done) {
+  $('bar').style.width = pct + '%';
+  $('ruler').setAttribute('aria-valuenow', Math.round(pct));
+  $('ruler').classList.toggle('done', !!done);
+}
+function setErrors(n) { $('sErr').textContent = n; $('sErr').classList.toggle('has', n > 0); }
+
+// The server writes "page failed:" / "asset failed:" for real failures and "note:" for warnings.
+// Matching only those prefixes keeps URLs such as /failover from being counted as errors.
+function parse(l) {
+  let m;
+  if ((m = l.match(/^page saved: (\S+)\s+<-\s+(.*)$/))) return ['page', 'Page', m[1], m[2]];
+  if ((m = l.match(/^asset saved: (\S+)\s*(\(.*\))?/))) return ['asset', 'File', m[1], m[2] || ''];
+  if ((m = l.match(/^(?:page|asset) failed: (.*)$/))) return ['fail', 'Error', m[1], ''];
+  if ((m = l.match(/^asset missing: (.*)$/))) return ['info', 'Missing', m[1], ''];   // the original site lacks it too: not an error
+  if ((m = l.match(/^fetching page: (.*)$/))) return ['info', 'Fetch', m[1], ''];
+  if ((m = l.match(/^note: (.*)$/))) return ['info', 'Note', m[1], ''];
+  return ['info', 'Info', l, ''];
+}
+
+function addLines(lines) {
+  const out = $('out');
+  const atBottom = out.scrollTop + out.clientHeight >= out.scrollHeight - 30;
+  for (const l of lines) {
+    const [type, tag, main, sub] = parse(l);
+    const d = document.createElement('div'); d.className = 'line l-' + type;
+    const k = document.createElement('span'); k.className = 'k k-' + type; k.textContent = tag;
+    const m = document.createElement('span'); m.className = 'msg'; m.textContent = main + ' ';
+    if (sub) { const s = document.createElement('small'); s.textContent = sub; m.appendChild(s); }
+    d.append(k, m); out.appendChild(d);
+  }
+  trimLines(out, MAX_LINES);
+  if (atBottom) out.scrollTop = out.scrollHeight;
+}
+
+function setFilter(f) {
+  document.querySelectorAll('.filter').forEach(c => c.setAttribute('aria-pressed', c.dataset.f === f));
+  $('out').className = 'log' + (f === 'all' ? '' : ' ' + ['page', 'asset', 'fail', 'info'].filter(t => t !== f).map(t => 'hide-' + t).join(' '));
+}
+$('chips').onclick = e => { const b = e.target.closest('.filter'); if (b) setFilter(b.dataset.f); };
+
+function renderWork() {
+  const s = sites.find(x => x.site === selected);
+  const cardShown = clone.phase !== 'idle' && !clone.dismissed;
+  $('cloneCard').hidden = !cardShown;
+  $('quickstart').hidden = !!s || cardShown;
+  const controls = $('cloneControls');
+  const start = $('quickstart');
+  const config = $('startConfig'), toggle = $('optsToggle'), options = $('opts');
+  if (start.hidden && controls.parentNode === start) {
+    setOptions(false);
+    $('theme').before(controls, toggle);
+    document.querySelector('.bar').after(options);
+    options.querySelector('.optrow').prepend($('pageLimit'));
+    toggle.textContent = 'Options';
+  }
+  if (!start.hidden && controls.parentNode !== start) {
+    config.before(controls);
+    config.append($('pageLimit'), toggle);
+    config.after(options);
+    toggle.textContent = 'More settings';
+  }
+  $('project').hidden = !s;
+  $('dismiss').hidden = clone.phase === 'running';
+  if (s) renderProject(s);
+}
+$('dismiss').onclick = () => { clone.dismissed = true; renderWork(); };
+
+for (const id of ['url', 'max']) $(id).addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('go').click(); } });
+
+function resetCloneUi(max) {
+  if (clone.stop) clone.stop();
+  $('out').replaceChildren(); setFilter('all');
+  $('folder').textContent = ''; $('current').textContent = '';
+  $('sPages').textContent = '0'; $('sAssets').textContent = '0'; setErrors(0); $('sTime').textContent = '0s';
+  setBar(0); $('view').style.display = 'none';
+  Object.assign(clone, { phase: 'running', pages: 0, max, assets: 0, errors: 0, dismissed: false, id: null });
+  $('go').disabled = true; renderWork();
+}
+
+function finishCloneUi() { clone.id = null; $('go').disabled = false; $('stopClone').hidden = true; $('current').textContent = ''; }
+
+// Follows a clone job until it ends. Used for a new clone and for one found running after a page reload.
+function watchClone(id) {
+  clone.id = id; $('stopClone').hidden = false; $('stopClone').disabled = false;
+  let warned = false;
+  clone.stop = startPolling(id, 700, s => {
+    addLines(s.log);
+    Object.assign(clone, { pages: s.pages, max: s.max_pages, assets: s.assets, errors: s.errors || 0 });
+    setErrors(clone.errors);
+    if (clone.errors && !warned) { warned = true; setDrawer(true, 'clone'); }
+    $('sPages').textContent = `${s.pages}/${s.max_pages}`;
+    $('sAssets').textContent = s.assets;
+    $('sTime').textContent = fmtTime(s.elapsed);
+    setBar(100 * s.pages / s.max_pages);
+    $('folder').replaceChildren(bold('Saving to '), s.folder || '');
+    if (!s.finished) {
+      setStatus(s.cancelled ? 'Stopping… finishing the current download' : 'Cloning ' + s.site, 'run');
+      $('current').replaceChildren(bold('Now fetching '), s.current || '');
+      return false;
+    }
+    finishCloneUi();
+    if (s.error) {   // the bar keeps its real progress
+      clone.phase = 'failed'; setStatus('Cloning failed: ' + s.error, 'err'); toast('Cloning failed: ' + s.error, 'err');
+      setDrawer(true, 'clone'); renderWork(); return true;
+    }
+    if (s.cancelled) {
+      clone.phase = 'cancelled';
+      setStatus(`Stopped. ${s.pages} page${s.pages === 1 ? '' : 's'} saved`, '');
+      toast(`Stopped cloning ${s.site}. ${s.pages} page${s.pages === 1 ? '' : 's'} were saved.`);
+      if (s.pages > 0) { $('view').href = s.view; $('view').style.display = 'inline-flex'; loadSites(s.site); } else renderWork();
+      return true;
+    }
+    clone.phase = 'done'; setBar(100, true);
+    setStatus(`Done. ${s.pages} pages and ${s.assets} files saved`, s.errors ? 'err' : 'ok');
+    toast(`Cloned ${s.site}: ${s.pages} pages, ${s.assets} files${s.errors ? `, ${s.errors} errors` : ''}.`, s.errors ? 'err' : 'ok');
+    if (!s.errors) autoCollapse();
+    $('view').href = s.view; $('view').style.display = 'inline-flex';
+    loadSites(s.site);
+    return true;
+  }, e => {
+    finishCloneUi(); clone.phase = 'failed'; setStatus('Stopped checking progress: ' + e.message, 'err');
+    toast('Lost track of the clone: ' + e.message, 'err'); renderWork();
+  });
+}
+
+async function startClone(extra = {}) {
+  let url = $('url').value.trim();
+  if (!url) { toast('Enter a web address to clone.', 'err'); $('url').focus(); return; }
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(url) && !/^https?:\/\//i.test(url)) { toast('Only http and https addresses can be cloned.', 'err'); $('url').focus(); return; }
+  if (!/^https?:\/\//i.test(url)) { url = 'https://' + url; $('url').value = url; }
+  const max = Number($('max').value);
+  if (!Number.isInteger(max) || max < 1) { setOptions(true); toast('Maximum pages must be a whole number, 1 or more.', 'err'); $('max').focus(); return; }
+  const opts = readOptions();
+  if (opts.error) { setOptions(true); toast(opts.error, 'err'); $(opts.field).focus(); return; }
+
+  resetCloneUi(max); clone.start = Date.now();
+  setStatus('Starting…', 'run');
+  try {
+    const d = await post('/clone', { url, max_pages: max, keep_scripts: $('keep').checked, render: $('render').value, ...opts, ...extra });
+    watchClone(d.id);
+  } catch (e) {
+    finishCloneUi(); clone.phase = 'failed'; setStatus('Could not start: ' + e.message, 'err');
+    toast('Could not start: ' + e.message, 'err'); renderWork();
+  }
+}
+$('go').onclick = () => startClone();
+
+$('stopClone').onclick = async () => {
+  if (!clone.id) return;
+  $('stopClone').disabled = true; setStatus('Stopping… finishing the current download', 'run');
+  try { await post('/jobs/cancel', { id: clone.id }); }
+  catch (e) { toast('Could not stop the clone: ' + e.message, 'err'); $('stopClone').disabled = false; }
+};
+
+/* ---------- Site library ---------- */
+function pillFor(s) {
+  if (s.running) return ['Live', 'live'];
+  return s.payload ? ['CMS', 'cms'] : ['Static', ''];
+}
+
+function renderSites() {
+  const ul = $('sites');
+  ul.replaceChildren();
+  $('libCount').textContent = sites.length ? String(sites.length) : '';
+  if (sitesError) {
+    const li = document.createElement('li'); li.className = 'empty';
+    li.append(sitesError + ' ');
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'btn quiet sm'; b.textContent = 'Try again';
+    b.onclick = () => loadSites(); li.appendChild(b); ul.appendChild(li); return;
+  }
+  if (!sites.length) {
+    const li = document.createElement('li'); li.className = 'empty';
+    li.textContent = 'No sites yet. Clone one and it will appear here.'; ul.appendChild(li); return;
+  }
+  const q = filterText.trim().toLowerCase();
+  const shown = sites.filter(s => !q || s.site.toLowerCase().includes(q));
+  if (!shown.length) {
+    const li = document.createElement('li'); li.className = 'empty'; li.textContent = `No site matches "${filterText.trim()}".`; ul.appendChild(li); return;
+  }
+  for (const s of shown) {
+    const li = document.createElement('li'); li.className = 'siterow' + (s.site === selected ? ' sel' : '');
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'site';
+    b.setAttribute('aria-current', s.site === selected ? 'true' : 'false');
+    const n = document.createElement('span'); n.className = 'n'; n.textContent = s.site; n.title = s.url || s.site;
+    const m = document.createElement('span'); m.className = 'm'; m.textContent = `${s.pages} page${s.pages === 1 ? '' : 's'}${s.cloned_at ? ' · ' + timeAgo(s.cloned_at) : ''}`;
+    const [label, cls] = pillFor(s);
+    const g = document.createElement('span'); g.className = 'pill ' + cls; g.textContent = label;
+    b.append(n, m, g);
+    b.onclick = () => selectSite(s.site);
+    li.appendChild(b);
+    const acts = document.createElement('div'); acts.className = 'acts';
+    const link = (text, href, aria) => {
+      const a = document.createElement('a'); a.textContent = text; a.href = href; a.target = '_blank'; a.rel = 'noopener noreferrer';
+      a.setAttribute('aria-label', aria + ' ' + s.site); return a;
+    };
+    acts.appendChild(link('Open clone', viewUrl(s), 'Open the clone of'));
+    if (s.running) { acts.appendChild(link('Open site', s.running, 'Open the running CMS site for')); acts.appendChild(link('Open /admin', s.running + '/admin', 'Open the admin panel of')); }
+    li.appendChild(acts); ul.appendChild(li);
+  }
+}
+$('siteSearch').addEventListener('input', e => { filterText = e.target.value; renderSites(); });
+
+function resetCompare() { cmp.images = null; $('cmpView').replaceChildren(); $('cmpSummary').textContent = ''; $('cmpMsg').textContent = ''; $('cmpMode').hidden = true; }
+function selectSite(name) { if (name !== selected) resetCompare(); selected = name; try { localStorage.setItem("cloner-last-site", name); } catch {} renderSites(); renderWork(); }
+
+// `select` picks a site; without it the current selection is kept (a background refresh must not change it)
+async function loadSites(select, openWorkspace = false) {
+  try { sites = (await api('/sites')).sites; sitesError = null; }
+  catch (e) { sites = []; sitesError = e.network ? 'Cannot reach the Cloner server.' : 'Could not load your sites: ' + e.message; }
+  if (select) selected = select;
+  if (openWorkspace && !selected && sites.length) {
+    let saved;
+    try { saved = localStorage.getItem("cloner-last-site"); } catch {}
+    selected = sites.find(site => site.site === saved)?.site || sites[0].site;
+  }
+  if (selected && !sitesError && !sites.some(s => s.site === selected)) selected = null;
+  renderSites(); renderWork();
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) loadSites(); });
+
+/* ---------- Selected site: preview + CMS ---------- */
+/* ---------- Project tabs ---------- */
+const PTAB_KEY = 'cloner-ptab', PTABS = ['preview', 'compare', 'report', 'cms'];
+function showProjectTab(name, focus) {
+  if (!PTABS.includes(name)) name = 'preview';
+  for (const t of PTABS) {
+    const on = t === name, b = $('ptab-' + t);
+    b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1;
+    document.querySelector(`[data-ptab="${t}"]`).hidden = !on;
+  }
+  try { localStorage.setItem(PTAB_KEY, name); } catch (e) { /* storage blocked */ }
+  if (focus) $('ptab-' + name).focus();
+}
+function setBadge(id, text, kind, title) {
+  const el = $(id);
+  el.hidden = !text; el.textContent = text || ''; el.className = 'tabbadge' + (kind ? ' ' + kind : ''); el.title = title || '';
+}
+$('ptabs').addEventListener('click', e => { const b = e.target.closest('[role=tab]'); if (b) showProjectTab(b.dataset.tab); });
+$('ptabs').addEventListener('keydown', e => {
+  const i = PTABS.indexOf(document.activeElement.dataset ? document.activeElement.dataset.tab : '');
+  if (i < 0) return;
+  const next = { ArrowRight: (i + 1) % PTABS.length, ArrowLeft: (i + PTABS.length - 1) % PTABS.length, Home: 0, End: PTABS.length - 1 }[e.key];
+  if (next === undefined) return;
+  e.preventDefault(); showProjectTab(PTABS[next], true);
+});
+
+let vpWidth = '100%';
+$('vp').onclick = e => {
+  const b = e.target.closest('button'); if (!b) return;
+  vpWidth = b.dataset.w; $('frame').style.width = vpWidth;
+  $('vp').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b));
+};
+$('reload').onclick = () => {
+  const s = sites.find(x => x.site === selected); if (!s) return;
+  $('frame').src = viewUrl(s) + '?r=' + Date.now();   // /view ignores the query; it just defeats the cache
+};
+
+function renderProject(s) {
+  noteInfoNeeded(s);
+  if (s.running) setBadge('cmsBadge', 'Live', 'ok', 'The CMS dev server is running');
+  else setBadge('cmsBadge', s.payload ? 'Built' : '', '', 'A CMS project has been generated');
+  const [label, cls] = pillFor(s);
+  $('pTitle').textContent = s.site;
+  $('pPill').textContent = label; $('pPill').className = 'pill ' + cls;
+  $('dl').href = '/download/' + encodeURIComponent(s.site) + '.zip';
+  const url = viewUrl(s);
+  $('newtab').href = url;
+  if (previewKey !== url) { previewKey = url; $('frame').src = url; }
+  $('frame').style.width = vpWidth;
+  // CMS card
+  $('pZip').style.display = s.payload ? 'inline-flex' : 'none';
+  if (s.payload) $('pZip').href = '/download/' + encodeURIComponent(s.site) + '-cms.zip';
+  $('pStop').hidden = !s.running;
+  $('pLinks').style.display = s.running ? 'flex' : 'none';
+  if (s.running) { $('pSiteLink').href = s.running; $('pAdminLink').href = s.running + '/admin'; }
+  $('pGo').disabled = !!(build && build.running);
+  $('pCancel').hidden = !(build && build.running && build.site === s.site);
+  $('pGo').textContent = s.payload ? 'Rebuild & Launch CMS' : 'Build & Launch CMS';
+}
+
+$('delSite').onclick = async () => {
+  const site = selected; if (!site) return;
+  if (!confirm(`Delete ${site}? The cloned files and any CMS project are removed from the server. This cannot be undone.`)) return;
+  $('libMsg').textContent = '';
+  try {
+    await post('/sites/delete', { site });
+    selected = null; previewKey = null; infoKey = null; resetCompare(); $('frame').src = 'about:blank';
+    toast(`Deleted ${site}.`, 'ok'); $('libMsg').textContent = `Deleted ${site}.`;
+  } catch (e) { toast(`Could not delete ${site}: ${e.message}`, 'err'); $('libMsg').textContent = `Could not delete ${site}: ${e.message}`; }
+  await loadSites();
+};
+
+/* ---------- CMS ---------- */
+const DB_INFO = {
+  postgres: ['postgres://postgres:PASSWORD@localhost:5432/my_site_cms',
+             'Format: postgres://USER:PASSWORD@HOST:5432/DATABASE. Create the database first, in pgAdmin or psql.'],
+  mongodb: ['mongodb://127.0.0.1:27017/my_site_cms',
+            'Use mongodb://127.0.0.1:27017/NAME for a local server, or a mongodb+srv:// string from Atlas.'],
+};
+function onDbChange() {
+  const info = DB_INFO[$('pDb').value];
+  $('pUrlField').hidden = !info;
+  if (info) { $('pUrl').placeholder = info[0]; $('pHint').textContent = info[1]; }
+}
+$('pDb').onchange = onDbChange;
+$('pShow').onclick = () => {
+  const show = $('pUrl').type === 'password';
+  $('pUrl').type = show ? 'text' : 'password';
+  $('pShow').textContent = show ? 'Hide' : 'Show'; $('pShow').setAttribute('aria-pressed', show);
+};
+
+function pLine(text) {
+  const out = $('pOut');
+  const atBottom = out.scrollTop + out.clientHeight >= out.scrollHeight - 30;
+  const d = document.createElement('div'); d.textContent = text;
+  if (text.startsWith('==>')) d.className = 'st';
+  else if (text.startsWith('[dev]')) d.className = /⨯|\bUnhandled|\b[A-Z][A-Za-z]*Error:/.test(text) ? 'er' : 'dv';
+  else if (/^(ERROR:|npm error\b|npm ERR!)/.test(text)) d.className = 'er';
+  else if (text === 'DONE' || text.startsWith('Site:')) d.className = 'ok';
+  out.appendChild(d);
+  trimLines(out, MAX_LINES);
+  if (atBottom) out.scrollTop = out.scrollHeight;
+}
+function pSet(text, kind) { $('pStatus').textContent = text; $('pDot').className = 'dot ' + (kind || ''); lastMsg = { text, kind }; renderSummary(); }
+
+// Follows a CMS build (and the dev server it starts). Used for a new build and for one found after a reload.
+function watchBuild(id, job, start) {
+  const site = job.site; job.id = id;
+  const say = (t, k) => { job.text = t; pSet(`${site}: ${t}`, k); };
+  let ready = false;
+  job.stop = startPolling(id, 1000, s => {
+    s.log.forEach(pLine);
+    if (s.project) $('pProj').replaceChildren(bold('Project folder '), s.project);
+    if (!s.finished) { say(s.cancelled ? 'Cancelling…' : `${s.current || 'Working…'} (${since(start)})`, 'run'); return false; }
+    if (s.cancelled) {
+      job.running = false; say('Cancelled', ''); toast(`${site}: build cancelled.`); loadSites(); return true;
+    }
+    if (s.error) {
+      job.running = false; say('Build failed: ' + s.error, 'err'); toast(`${site}: build failed. ${s.error}`, 'err');
+      setDrawer(true, 'cms'); loadSites(); return true;
+    }
+    if (!s.url) {
+      job.running = false; say(`Project built in ${since(start)}`, 'ok'); toast(`${site}: CMS project built.`, 'ok'); autoCollapse(); loadSites(); return true;
+    }
+    if (s.dev_alive) {   // the dev server keeps streaming output, so keep polling while it runs
+      if (!ready) { ready = true; job.running = false; say(`Ready. Dev server is running (${since(start)})`, 'ok'); toast(`${site}: CMS is running at ${s.url}`, 'ok'); autoCollapse(); loadSites(); }
+      return false;
+    }
+    job.running = false;
+    say(s.dev_exit ? `Dev server stopped unexpectedly (exit code ${s.dev_exit})` : 'Dev server stopped', s.dev_exit ? 'err' : '');
+    toast(s.dev_exit ? `${site}: the dev server stopped unexpectedly (exit code ${s.dev_exit}).` : `${site}: dev server stopped.`, s.dev_exit ? 'err' : '');
+    loadSites(); return true;
+  }, e => {
+    job.running = false; say('Stopped checking progress: ' + e.message, 'err');
+    toast(`${site}: lost track of the build. ${e.message}`, 'err'); loadSites();
+  });
+}
+
+$('pGo').onclick = async () => {
+  const site = selected, db = $('pDb').value, port = Number($('pPort').value);
+  if (!site) return pSet('Select a site first', 'err');
+  const needs = msg => { $('adv').open = true; pSet(msg, 'err'); toast(msg, 'err'); };
+  if (!Number.isInteger(port) || port < 1024 || port > 65535) { needs('Port must be a whole number from 1024 to 65535'); return $('pPort').focus(); }
+  if (db !== 'sqlite' && !$('pUrl').value.trim()) {
+    needs('Enter a connection string for ' + (db === 'postgres' ? 'PostgreSQL' : 'MongoDB')); return $('pUrl').focus();
+  }
+  if (build) build.stop();
+  $('pOut').replaceChildren(); $('pProj').textContent = '';
+  const start = Date.now();
+  const job = build = { site, id: null, stop: () => {}, running: true, text: 'Starting…' };
+  pSet(`${site}: starting…`, 'run'); renderWork();
+  try {
+    const d = await post('/payload', { site, db, db_url: $('pUrl').value.trim(), port,
+      install: $('pInstall').checked, seed: $('pSeed').checked, start: $('pStart').checked });
+    watchBuild(d.id, job, start);
+  } catch (e) { job.running = false; pSet(`${site}: could not start: ${e.message}`, 'err'); toast('Could not start: ' + e.message, 'err'); renderWork(); }
+};
+
+$('pCancel').onclick = async () => {
+  if (!build || !build.id) return;
+  $('pCancel').disabled = true;
+  try { await post('/jobs/cancel', { id: build.id }); pSet(`${build.site}: cancelling…`, 'run'); }
+  catch (e) { toast('Could not cancel the build: ' + e.message, 'err'); }
+  $('pCancel').disabled = false;
+};
+
+// After a page reload the server may still be running jobs. Reattach to them instead of showing an idle page.
+async function resumeJobs() {
+  let jobs;
+  try { jobs = (await api('/jobs')).jobs; } catch (e) { return; }
+  const c = jobs.filter(j => j.kind === 'clone').pop(), b = jobs.filter(j => j.kind === 'payload').pop();
+  if (c && clone.phase !== 'running') {
+    resetCloneUi(0); clone.start = Date.now() - c.elapsed * 1000;
+    setStatus(`Reconnected to the clone of ${c.site}`, 'run'); toast(`Reconnected to the clone of ${c.site}.`);
+    watchClone(c.id);
+  }
+  if (b && !(build && build.running)) {
+    const start = Date.now() - b.elapsed * 1000;
+    const job = build = { site: b.site, id: b.id, stop: () => {}, running: !b.finished, text: 'Reconnecting…' };
+    $('pOut').replaceChildren(); pSet(`${b.site}: reconnected`, 'run'); toast(`Reconnected to the CMS build of ${b.site}.`);
+    if (!selected) selectSite(b.site);
+    renderWork();
+    watchBuild(b.id, job, start);
+  }
+}
+
+$('pStop').onclick = async () => {
+  const site = selected; if (!site) return;
+  try {
+    await post('/payload/stop', { site });
+    if (build && build.site === site) { build.stop(); build.running = false; }
+    pSet(`${site}: dev server stopped`, ''); toast(`${site}: dev server stopped.`);
+  } catch (e) { pSet(`${site}: could not stop the dev server: ${e.message}`, 'err'); toast(`Could not stop the dev server: ${e.message}`, 'err'); }
+  await loadSites();
+};
+
+/* ---------- Options (parallelism, politeness, login) ---------- */
+const OPT_KEY = 'cloner-options';   // only non-secret settings are remembered; cookies and headers never are
+function setOptions(open) {
+  $('opts').hidden = !open;
+  $('optsToggle').setAttribute('aria-expanded', open);
+}
+$('optsToggle').onclick = () => { const open = $('opts').hidden; setOptions(open); if (open) ($('quickstart').hidden ? $('max') : $('render')).focus(); };
+$('optsClose').onclick = () => { setOptions(false); $('optsToggle').focus(); };
+document.addEventListener('mousedown', e => {   // a click anywhere else puts the popover away
+  if (!$('opts').hidden && !e.target.closest('#opts, #optsToggle')) setOptions(false);
+});
+// what the closed popover is currently set to, shown next to the Options button
+function updateOptSummary() {
+  const bits = [`${$('max').value || '?'} pages`, `JS ${$('render').value}`];
+  const w = Number($('oWorkers').value); if (w) bits.push(`${w} at once`);
+  if ($('oCookie').value.trim() || $('oHeaders').value.trim()) bits.push('login set');
+  if (!$('oRobots').checked) bits.push('robots.txt off');
+  if (!$('oAnim').checked) bits.push('animations off');
+  if ($('keep').checked) bits.push('scripts kept');
+  const t = bits.join(' · ');
+  $('optsToggle').title = 'Options: ' + t;
+}
+for (const id of ['max', 'render', 'keep', 'oWorkers', 'oDelay', 'oRobots', 'oAnim', 'oUa', 'oCookie', 'oHeaders']) {
+  $(id).addEventListener('input', updateOptSummary); $(id).addEventListener('change', updateOptSummary);
+}
+function loadOptions() {
+  try {
+    const o = JSON.parse(localStorage.getItem(OPT_KEY) || '{}');
+    if (Number.isInteger(o.workers)) $('oWorkers').value = o.workers;
+    if (Number.isInteger(o.delay)) $('oDelay').value = o.delay;
+    if (typeof o.robots === 'boolean') $('oRobots').checked = o.robots;
+    if (typeof o.anim === 'boolean') $('oAnim').checked = o.anim;
+    if (Number.isInteger(o.max) && o.max >= 1) $('max').value = o.max;
+    if (['auto', 'always', 'never'].includes(o.render)) $('render').value = o.render;
+    if (typeof o.keep === 'boolean') $('keep').checked = o.keep;
+    if (typeof o.ua === 'string') $('oUa').value = o.ua;
+  } catch (e) { /* ignore a damaged value */ }
+}
+function saveOptions() {
+  try {
+    localStorage.setItem(OPT_KEY, JSON.stringify({ workers: Number($('oWorkers').value), delay: Number($('oDelay').value),
+      robots: $('oRobots').checked, anim: $('oAnim').checked, ua: $('oUa').value,
+      max: Number($('max').value), render: $('render').value, keep: $('keep').checked }));
+  } catch (e) { /* storage blocked */ }
+}
+for (const id of ['oWorkers', 'oDelay', 'oRobots', 'oAnim', 'oUa', 'max', 'render', 'keep']) $(id).addEventListener('change', saveOptions);
+
+function readOptions() {
+  const workers = Number($('oWorkers').value), delay = Number($('oDelay').value);
+  if (!Number.isInteger(workers) || workers < 1 || workers > 6) return { error: 'Parallel pages must be a whole number from 1 to 6.', field: 'oWorkers' };
+  if (!Number.isInteger(delay) || delay < 0 || delay > 10000) return { error: 'The delay must be a whole number of milliseconds, 0 to 10000.', field: 'oDelay' };
+  return { page_workers: workers, delay_ms: delay, respect_robots: $('oRobots').checked, animations: $('oAnim').checked, user_agent: $('oUa').value.trim(),
+           headers: $('oHeaders').value, cookie: $('oCookie').value.trim() };
+}
+
+/* ---------- Refresh ---------- */
+$('refresh').onclick = () => {
+  const s = sites.find(x => x.site === selected);
+  if (!s) return;
+  if (!s.url) { toast('This clone was made before Cloner recorded its address. Clone it again from the address bar once.', 'err'); return; }
+  if (clone.phase === 'running') { toast('A clone is already running. Stop it first.', 'err'); return; }
+  if (s.auth_used && !$('oCookie').value.trim() && !$('oHeaders').value.trim()
+      && !confirm('This site was cloned with a login, and Cloner does not keep logins. Refresh without one?\n\nChoose Cancel to add your cookie or headers in Options first.')) {
+    setOptions(true); $('oCookie').focus(); return;
+  }
+  const o = s.options || {};
+  $('url').value = s.url;
+  if (o.max_pages) $('max').value = o.max_pages;
+  $('render').value = o.render || 'auto'; $('keep').checked = !!o.keep_scripts;
+  if (o.page_workers) $('oWorkers').value = o.page_workers;
+  if (Number.isInteger(o.delay_ms)) $('oDelay').value = o.delay_ms;
+  $('oRobots').checked = o.respect_robots !== false; $('oAnim').checked = o.animations !== false; $('oUa').value = o.user_agent || '';
+  updateOptSummary();
+  startClone({ refresh: true });
+};
+
+/* ---------- Clone report and site info ---------- */
+let info = { site: null, data: null, error: null }, infoKey = null;
+async function loadInfo(site) {
+  info = { site, data: null, error: null }; renderInfo();
+  try { const d = await api('/sites/info?site=' + encodeURIComponent(site)); if (selected !== site) return; info = { site, data: d, error: null }; }
+  catch (e) { if (selected !== site) return; info = { site, data: null, error: e.message }; }
+  renderInfo();
+}
+function noteInfoNeeded(s) {   // reload the report when the site, or the run that made it, changes
+  const key = [s.site, s.cloned_at, s.status].join('|');
+  if (key !== infoKey) { infoKey = key; loadInfo(s.site); }
+}
+
+const REPORT_SECTIONS = [
+  ['missing_assets', 'Files missing on the original site', 'The original site answers "not found" (or sends a web page) for these, so they are broken there too. They stay linked to their original address.', 'error'],
+  ['failed_assets', 'Files that could not be downloaded', 'These files are still loaded from the original site, so the page works while that site is online.', 'error'],
+  ['failed_pages', 'Pages that could not be copied', 'Cloner tried these pages and failed.', 'error'],
+  ['skipped_pages', 'Pages that were skipped', 'Skipped on purpose: not a web page, or robots.txt asks crawlers to stay away.', 'reason'],
+  ['links_left_online', 'Links left pointing at the live site', 'These pages were not copied (over the page limit, failed, or skipped), so their links still go online.', null],
+];
+function renderInfo() {
+  const r = info.data && info.data.report;
+  if (!r) {
+    const p = document.createElement('p'); p.className = 'hint';
+    p.textContent = info.error ? 'Could not load the report: ' + info.error
+      : info.data ? 'No report for this site yet. Clone or refresh it to create one.' : 'Loading…';
+    $('reportBody').replaceChildren(p); $('reportSummary').textContent = ''; $('reportDl').hidden = true;
+    setBadge('repBadge', ''); renderComparePages(); return;
+  }
+  $('reportDl').hidden = false;
+  const c = r.counts || {};
+  const problems = (c.failed_assets || 0) + (c.failed_pages || 0), issues = problems + (c.missing_assets || 0);
+  setBadge('repBadge', issues ? String(issues) : '', problems ? 'err' : '', `${issues} thing${issues === 1 ? '' : 's'} to look at`);
+  $('reportSummary').textContent = `${c.pages || 0} pages · ${c.assets || 0} files · ${c.failed_assets || 0} failed files · `
+    + `${c.failed_pages || 0} failed pages · ${c.skipped_pages || 0} skipped · ${c.missing_assets || 0} missing on the site · ${c.links_left_online || 0} links left online`;
+  $('reportDl').href = '/download/' + encodeURIComponent(info.site) + '-report.json';
+  const box = $('reportBody'); box.replaceChildren();
+  let any = false;
+  for (const [key, title, hint, extra] of REPORT_SECTIONS) {
+    const list = r[key] || []; if (!list.length) continue;
+    any = true;
+    const total = c[key] || list.length;
+    const d = document.createElement('details'); d.className = 'repsec';
+    const sm = document.createElement('summary'); sm.textContent = `${title} (${total})`; d.appendChild(sm);
+    const p = document.createElement('p'); p.className = 'hint'; p.textContent = hint; d.appendChild(p);
+    const ul = document.createElement('ul'); ul.className = 'replist';
+    for (const item of list.slice(0, 50)) {
+      const li = document.createElement('li');
+      const a = document.createElement('a'); a.textContent = item.url; a.href = item.url; a.target = '_blank'; a.rel = 'noopener noreferrer';
+      li.appendChild(a);
+      if (extra && item[extra]) { const s = document.createElement('span'); s.textContent = ' ' + item[extra]; li.appendChild(s); }
+      ul.appendChild(li);
+    }
+    d.appendChild(ul);
+    if (total > 50) { const m = document.createElement('p'); m.className = 'hint'; m.textContent = `Showing 50 of ${total}. Download the report for the full list.`; d.appendChild(m); }
+    box.appendChild(d);
+  }
+  if (!any) { const p = document.createElement('p'); p.className = 'hint'; p.textContent = 'Nothing went wrong: every file was saved and every link was copied.'; box.appendChild(p); }
+  renderComparePages();
+}
+
+/* ---------- Compare with original ---------- */
+const cmp = { result: null, images: null, diff: null, mode: 'side' };
+function renderComparePages() {
+  const sel = $('cmpPage'), meta = info.data && info.data.meta, urls = (meta && meta.page_urls) || {};
+  const files = Object.keys(urls).sort((a, b) => (a === 'index.html' ? -1 : b === 'index.html' ? 1 : a.localeCompare(b)));
+  const keep = sel.value;
+  sel.replaceChildren();
+  if (!files.length && meta && meta.url) files.push('index.html'), urls['index.html'] = meta.url;
+  for (const f of files) {
+    const o = document.createElement('option'); o.value = f;
+    let label = f; try { const u = new URL(urls[f]); label = (u.pathname + u.search) || '/'; } catch (e) { /* keep the file name */ }
+    o.textContent = label; sel.appendChild(o);
+  }
+  if (files.includes(keep)) sel.value = keep;
+  const can = files.length > 0;
+  $('cmpGo').disabled = !can;
+  $('cmpHint').textContent = can ? '' : 'Refresh this site once so Cloner records where each page came from, then you can compare.';
+}
+
+const loadImage = src => new Promise((resolve, reject) => {
+  const img = new Image(); img.onload = () => resolve(img); img.onerror = () => reject(new Error('A screenshot could not be loaded.')); img.src = src;
+});
+
+// Pixel difference on a downscaled copy (at most ~4 million pixels) so a long page stays fast.
+function computeDiff(a, b) {
+  const W = Math.max(a.naturalWidth, b.naturalWidth), H = Math.max(a.naturalHeight, b.naturalHeight);
+  const scale = Math.min(1, Math.sqrt(4e6 / (W * H)));
+  const w = Math.max(1, Math.round(W * scale)), h = Math.max(1, Math.round(H * scale));
+  const read = img => {
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    const x = c.getContext('2d', { willReadFrequently: true });
+    x.fillStyle = '#fff'; x.fillRect(0, 0, w, h);
+    x.drawImage(img, 0, 0, Math.round(img.naturalWidth * scale), Math.round(img.naturalHeight * scale));
+    return x.getImageData(0, 0, w, h).data;
+  };
+  const da = read(a), db = read(b), out = new ImageData(w, h);
+  let diff = 0;
+  for (let i = 0; i < da.length; i += 4) {
+    const d = Math.max(Math.abs(da[i] - db[i]), Math.abs(da[i + 1] - db[i + 1]), Math.abs(da[i + 2] - db[i + 2]));
+    if (d > 32) { diff++; out.data[i] = 235; out.data[i + 1] = 40; out.data[i + 2] = 60; }
+    else { const g = 255 - (255 - (db[i] + db[i + 1] + db[i + 2]) / 3) * 0.35; out.data[i] = out.data[i + 1] = out.data[i + 2] = g; }
+    out.data[i + 3] = 255;
+  }
+  const canvas = document.createElement('canvas'); canvas.width = w; canvas.height = h;
+  canvas.getContext('2d').putImageData(out, 0, 0);
+  return { pct: 100 * diff / (w * h), canvas };
+}
+
+function renderCompare() {
+  const box = $('cmpView'); box.replaceChildren();
+  if (!cmp.images) return;
+  const [orig, copy] = cmp.images;
+  const caption = (text, el) => { const f = document.createElement('figure'); f.className = 'cmpfig'; const c = document.createElement('figcaption'); c.textContent = text; f.append(c, el); return f; };
+  const imgEl = img => { const i = document.createElement('img'); i.src = img.src; i.alt = ''; return i; };
+  if (cmp.mode === 'side') {
+    const g = document.createElement('div'); g.className = 'cmpgrid';
+    for (const [t, img] of [['Original', orig], ['Clone', copy]]) { const s = document.createElement('div'); s.className = 'cmpscroll'; s.appendChild(imgEl(img)); g.appendChild(caption(t, s)); }
+    box.appendChild(g);
+  } else if (cmp.mode === 'swipe') {
+    const w = document.createElement('div'); w.className = 'cmpswipe'; w.style.setProperty('--pos', '50%');
+    const base = imgEl(copy), top = imgEl(orig); top.className = 'top';
+    const range = document.createElement('input'); range.type = 'range'; range.min = 0; range.max = 100; range.value = 50;
+    range.setAttribute('aria-label', 'Slide to reveal the original (left) or the clone (right)');
+    range.oninput = () => w.style.setProperty('--pos', range.value + '%');
+    const s = document.createElement('div'); s.className = 'cmpscroll'; w.append(base, top); s.appendChild(w);
+    const hint = document.createElement('p'); hint.className = 'hint'; hint.textContent = 'Left of the slider: the original. Right: the clone.';
+    box.append(range, hint, s);
+  } else {
+    const s = document.createElement('div'); s.className = 'cmpscroll'; s.appendChild(cmp.diff.canvas);
+    const hint = document.createElement('p'); hint.className = 'hint'; hint.textContent = 'Red marks pixels that differ. The rest is a faded copy of the clone.';
+    box.append(hint, s);
+  }
+}
+
+$('cmpMode').onclick = e => {
+  const b = e.target.closest('button'); if (!b) return;
+  cmp.mode = b.dataset.m;
+  $('cmpMode').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b));
+  renderCompare();
+};
+let cmpWidth = 1366;
+$('cmpWidth').onclick = e => {
+  const b = e.target.closest('button'); if (!b) return;
+  cmpWidth = Number(b.dataset.w);
+  $('cmpWidth').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b));
+};
+
+$('cmpGo').onclick = async () => {
+  const site = selected; if (!site) return;
+  $('cmpGo').disabled = true;
+  const started = Date.now();
+  let polling = true, pending = false;
+  $('cmpMsg').textContent = 'Starting comparison?';
+  const timer = setInterval(async () => {
+    if (pending || !polling || selected !== site) return;
+    pending = true;
+    try {
+      const status = await api('/compare/status', { cache: 'no-store' });
+      if (polling && selected === site && status.stage)
+        $('cmpMsg').textContent = status.stage + ' ? ' + Math.floor((Date.now() - started) / 1000) + 's elapsed';
+    } catch { /* The comparison request reports terminal errors. */ }
+    finally { pending = false; }
+  }, 700);
+  $('cmpSummary').textContent = ''; cmp.images = null; $('cmpView').replaceChildren(); $('cmpMode').hidden = true;
+  try {
+    const res = await post('/compare', { site, page: $('cmpPage').value, width: cmpWidth,
+      cookie: $('oCookie').value.trim(), headers: $('oHeaders').value });
+    polling = false;
+    if (selected !== site) return;
+    $('cmpMsg').textContent = "Loading screenshots for pixel comparison?";
+    const images = await Promise.all([loadImage(res.original), loadImage(res.clone)]);
+    if (selected !== site) return;
+    cmp.images = images; cmp.result = res; cmp.diff = computeDiff(images[0], images[1]);
+    const pct = cmp.diff.pct, verdict = pct < 2 ? 'Very close' : pct < 10 ? 'Some differences' : 'Large differences';
+    $('cmpSummary').textContent = `${verdict}: ${pct.toFixed(1)}% of pixels differ. The original is ${res.sizes.original[1]} px tall, the clone ${res.sizes.clone[1]} px.`;
+    $('cmpMsg').textContent = '';
+    $('cmpMode').hidden = false; renderCompare();
+  } catch (e) {
+    if (selected === site) $('cmpMsg').textContent = e.message;
+  } finally {
+    polling = false;
+    clearInterval(timer);
+    $('cmpGo').disabled = false;
+  }
+};
+
+loadOptions(); updateOptSummary();
+try { setDrawerHeight(parseInt(localStorage.getItem(DRAWER_KEY), 10) || 180, false); } catch (e) { setDrawerHeight(180, false); }
+try { showProjectTab(localStorage.getItem(PTAB_KEY) || 'preview'); } catch (e) { showProjectTab('preview'); }
+setLogTab('clone'); onDbChange(); renderWork(); loadSites(null, true).then(resumeJobs);
+</script>
+</body>
+</html>
