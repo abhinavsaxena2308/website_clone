@@ -2517,6 +2517,33 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             return self.wfile.write(body)
+        if path in ("/manual", "/manual/"):
+            fp = os.path.join(ROOT, "templates", "manual", "index.html")
+            if not os.path.isfile(fp):
+                return send_json(self, {"error": "not found"}, 404)
+            with open(fp, "rb") as f:
+                body = f.read()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            return self.wfile.write(body)
+        if path.startswith("/manual/"):
+            man_root = os.path.realpath(os.path.join(ROOT, "templates", "manual"))
+            rel = unquote(path[len("/manual/"):]).lstrip("/\\")
+            fp = os.path.realpath(os.path.join(man_root, rel)) if "\x00" not in rel else man_root
+            if not inside(man_root, fp) or not os.path.isfile(fp) \
+                    or not fp.lower().endswith((".png", ".jpg", ".jpeg", ".svg", ".webp")):
+                return send_json(self, {"error": "not found"}, 404)
+            with open(fp, "rb") as f:
+                body = f.read()
+            self.send_response(200)
+            self.send_header("Content-Type", mimetypes.guess_type(fp)[0] or "application/octet-stream")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "private, max-age=3600")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.end_headers()
+            return self.wfile.write(body)
         send_json(self, {"error": "not found"}, 404)
 
     def serve_compare_image(self, folder, qs):

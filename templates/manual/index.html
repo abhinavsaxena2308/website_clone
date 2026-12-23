@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>User manual · Cloner</title>
+<script>
+try {
+  document.documentElement.dataset.theme = localStorage.getItem('cloner-theme') ||
+    (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+} catch {}
+</script>
+<style>
+  :root {
+    --paper: #e8edf1; --panel: #f6f8fa; --raised: #ffffff; --ink: #13202b; --ink-2: #4a5b69; --ink-3: #62727f;
+    --line: #cfd8df; --line-2: #dde4e9; --cobalt: #2149d6; --cobalt-ink: #ffffff; --cobalt-soft: #dfe7fb;
+    --ok: #17794a; --ok-soft: #dcf1e5; --bad: #b4281f; --bad-soft: #f8e1df;
+    --console: #ffffff; --console-2: #f1f4f7; --console-ink: #1c2a35; --console-dim: #62727f;
+    --shadow: 0 6px 24px rgba(19, 32, 43, .14);
+    --ui: "Bahnschrift", "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+    --mono: "Cascadia Mono", "SF Mono", Consolas, "Liberation Mono", monospace;
+    --r: 6px; color-scheme: light;
+  }
+  html[data-theme="dark"] {
+    --paper: #0b1117; --panel: #111a22; --raised: #16212b; --ink: #e6edf2; --ink-2: #aab9c4; --ink-3: #8a9ba7;
+    --line: #25343f; --line-2: #1c2933; --cobalt: #6f8cff; --cobalt-ink: #0b1117; --cobalt-soft: #1b2850;
+    --ok: #4cc58a; --ok-soft: #12301f; --bad: #ff8a80; --bad-soft: #3a1815;
+    --console: #080d12; --console-2: #0f171e; --console-ink: #cdd9e2; --console-dim: #7f929e;
+    --shadow: 0 6px 24px rgba(0, 0, 0, .5); color-scheme: dark;
+  }
+  *, *::before, *::after { box-sizing: border-box; }
+  .bar { display: flex; align-items: center; gap: 20px; padding: 0 18px; height: 56px; background: var(--panel); border-bottom: 1px solid var(--line); flex: none; }
+  .brand { display: flex; align-items: center; gap: 10px; font-size: 18px; font-weight: 700; letter-spacing: -.035em; color: var(--ink); text-decoration: none; }
+  .topnav { display: flex; align-self: stretch; gap: 2px; }
+  .topnav a { display: flex; align-items: center; padding: 0 14px; color: var(--ink-3); font-weight: 600; text-decoration: none; box-shadow: inset 0 -2px 0 transparent; }
+  .topnav a:hover { color: var(--ink); background: var(--line-2); }
+  .topnav a[aria-current="page"] { color: var(--ink); box-shadow: inset 0 -2px 0 var(--cobalt); }
+  .bar .grow { flex: 1; }
+  .iconbtn { width: 38px; height: 38px; display: inline-grid; place-items: center; border: 1px solid var(--line); background: transparent; border-radius: var(--r); cursor: pointer; color: var(--ink-2); }
+  .iconbtn:hover { background: var(--line-2); color: var(--ink); }
+  .iconbtn .i-sun { display: none; }
+  html[data-theme="dark"] .iconbtn .i-sun { display: block; }
+  html[data-theme="dark"] .iconbtn .i-moon { display: none; }
+
+
+  body { margin:0; background:var(--paper); color:var(--ink); font:15px/1.5 var(--ui) }
+  button,input { font:inherit; color:inherit }
+  :focus-visible { outline:2px solid var(--cobalt); outline-offset:2px }
+  [hidden] { display:none !important }
+  .bar { position:sticky; top:0; z-index:2 }
+  main { display:grid; grid-template-columns:340px minmax(0,1fr); align-items:start }
+  aside { position:sticky; top:56px; height:calc(100vh - 56px); overflow:auto; padding:16px 8px; background:var(--panel); border-right:1px solid var(--line) }
+  label { display:block; margin:0 6px; font-size:19px; letter-spacing:-.025em }
+  input { display:block; width:calc(100% - 12px); margin:10px 6px 14px; padding:0 11px; height:38px; background:var(--raised); border:1px solid var(--line); border-radius:var(--r) }
+  aside nav { display:grid; gap:3px }
+  aside a { display:flex; gap:12px; padding:12px; font-weight:600; text-decoration:none; color:var(--ink); border-radius:10px }
+  aside a::before { content:attr(data-number); font:13px/1.7 var(--mono); color:var(--ink-3) }
+  aside a:hover { background:var(--line-2) }
+  aside a[aria-current] { background:var(--cobalt-soft); box-shadow:inset 3px 0 var(--cobalt) }
+  aside a[aria-current]::before { color:var(--cobalt) }
+  article { min-width:0; padding:22px 26px 36px }
+  .title { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap }
+  h1,h2 { margin:0; letter-spacing:-.025em; line-height:1.25 }
+  h1 { font-size:26px }
+  h2 { font-size:18px }
+  .print { background:var(--cobalt); color:var(--cobalt-ink); font-weight:600; font-size:13.5px; cursor:pointer; border:0; border-radius:var(--r); padding:0 12px; height:32px }
+  .print:hover { filter:brightness(1.08) }
+  section { scroll-margin-top:72px; margin:14px 0; padding:18px 20px; background:var(--raised); border:1px solid var(--line); border-radius:12px }
+  section > :last-child { margin-bottom:0 }
+  section p,ol { max-width:92ch }
+  ol { padding-left:22px }
+  li { margin-bottom:9px; padding-left:4px }
+  li::marker { color:var(--cobalt); font-weight:600 }
+  figure { margin:16px 0 0; max-width:960px }
+  img { display:block; width:100%; border:1px solid var(--line); border-radius:var(--r); cursor:zoom-in }
+  figcaption,article > p { color:var(--ink-2); font-size:14px; margin:6px 0 0 }
+  code { background:var(--panel); padding:2px 5px; overflow-wrap:anywhere }
+  @media (max-width:1150px) {
+    main { grid-template-columns:275px minmax(0,1fr) }
+  }
+  @media (max-width:800px) {
+    main { display:block }
+    aside { position:static; height:auto; border:0; border-bottom:1px solid var(--line) }
+    aside nav { grid-template-columns:repeat(2,minmax(0,1fr)) }
+    aside a { font-size:14px; padding:8px; gap:6px }
+    article { padding:16px 12px }
+    section { padding:14px }
+    h1 { font-size:22px }
+    .bar { gap:6px; padding:0 8px }
+    .brand span { display:none }
+    .topnav a { padding:0 7px; font-size:14px; white-space:nowrap }
+  }
+  @media (max-width:380px) {
+    .topnav a { font-size:13px; padding:0 4px }
+    .bar { gap:3px; padding:0 4px }
+  }
+  @media print {
+    .bar,aside,#empty,.print { display:none }
+    main { display:block }
+    article { padding:0 }
+    body,section,code { background:white; color:black; font-size:11pt }
+    section,section[hidden] { display:block !important; padding:0; border:none }
+    figure,li,p { break-inside:avoid }
+    h2 { break-after:avoid }
+    img { max-height:85mm; object-fit:contain }
+  }
+</style>
+</head>
+<body>
+<header class="bar">
+  <a class="brand" href="/#/" aria-label="Cloner, site library">
+    <svg width="26" height="26" viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3" fill="none" stroke="var(--cobalt)" stroke-width="2.5"/><rect x="11" y="11" width="18" height="18" rx="3" fill="var(--cobalt)"/></svg>
+    <span>Cloner</span>
+  </a>
+  <nav class="topnav" aria-label="Main">
+    <a href="/#/" id="navLib">Library</a>
+    <a href="/#/new" id="navNew" aria-current="false">New clone</a>
+    <a href="/manual" aria-current="page">User manual</a>
+  </nav>
+  <span class="grow"></span>
+  <button class="iconbtn" id="theme" type="button" aria-pressed="false" aria-label="Switch to the dark theme" title="Switch to the dark theme">
+    <svg class="i-moon" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.2A8.5 8.5 0 0 1 9.8 3.5a8.5 8.5 0 1 0 10.7 10.7z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
+    <svg class="i-sun" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+  </button>
+</header>
+<main>
+  <aside>
+    <label for="search"><strong>Topics</strong></label>
+    <input type="search" id="search" placeholder="Search topics">
+    <nav aria-label="Contents"></nav>
+  </aside>
+  <article>
+    <div class="title"><h1>User manual</h1><button class="print" type="button" onclick="window.print()">Print / Save PDF</button></div>
+    <p>Save a website for offline use, check your copy and turn it into an editable site. Select a screenshot to see it at full size.</p>
+    <p id="empty" role="status" hidden>No matching topics. Try a shorter phrase or clear the search.</p>
+    <section id="start">
+      <h2>Make your first clone</h2>
+      <ol>
+        <li>Choose <strong>New clone</strong>. Paste the full URL of a site you have permission to copy into <strong>Website address</strong>.</li>
+        <li>Choose <strong>This page only</strong> for a trial run. Leave <strong>Exact</strong> selected so the browser can load content added by scripts.</li>
+        <li>Choose <strong>Start cloning</strong>. Watch the page and file counts. Open <strong>Logs</strong> to see individual requests.</li>
+        <li>When the job finishes, select <strong>Open in library</strong>. Check the page in <strong>Preview</strong> before downloading it.</li>
+      </ol>
+      <figure><a href="/manual/new.png"><img src="/manual/new.png" alt="New clone form showing the default page limit and Exact mode"></a>
+      <figcaption>1. Choose how much to copy and how to load each page.</figcaption></figure>
+    </section>
+    <section id="settings">
+      <h2>Choose clone settings</h2>
+      <p><strong>What to copy.</strong> Use <strong>Up to</strong> to follow links up to a limit of 1–1,000 pages. The default is 20. <strong>Whole website</strong> also checks the sitemap and can take hours.</p>
+      <p><strong>How to copy.</strong> Choose <strong>Auto</strong> to use the browser selectively. <strong>Fast</strong> skips browser rendering and can miss dynamic content. Use <strong>Exact</strong> if sections are missing.</p>
+      <p><strong>Animations.</strong> Leave <strong>Copy animations and sliders</strong> on for common scroll effects and carousels. If menus need JavaScript, try <strong>More settings → Keep the page’s own scripts</strong> on a trusted site. This replaces Cloner’s animation handling and can change the layout.</p>
+      <p><strong>Politeness.</strong> Defaults are 3 pages at once and a 200 ms delay. Reduce concurrency and increase the delay if the site struggles. Keep <strong>Respect robots.txt</strong> enabled. Leave <strong>User agent</strong> blank for the default.</p>
+      <p><strong>Login.</strong> Leave login fields empty for public pages. For authorized private content, treat cookies and extra headers as secrets. They must be entered again for a refresh. In a shared library, teammates can see the saved content.</p>
+    </section>
+    <section id="library">
+      <h2>Manage your library</h2>
+      <p>Press <strong>/</strong> in the library to search, or filter by <strong>Cloning</strong>, <strong>Needs a look</strong> or <strong>CMS</strong>. Select a site to open its tabs. Press <strong>N</strong> outside a text field to start a new clone.</p>
+      <p><strong>Preview</strong> lets you switch between Desktop, Tablet and Mobile. Follow a few links and check images and menus. Links to unsaved pages may open the live website.</p>
+      <figure><a href="/manual/library.png"><img src="/manual/library.png" alt="Library with a selected site and the desktop preview"></a>
+      <figcaption>2. The selected site’s actions appear above the preview.</figcaption></figure>
+      <p><strong>Download ZIP</strong> saves the static copy. Extract the entire archive and open <code>index.html</code>. Keep the files together so images and styles load.</p>
+      <p><strong>Refresh</strong> repeats the copy with the saved settings. A successful refresh removes obsolete files. Download a backup first. To remove a project, open <strong>More actions (…)</strong>, choose <strong>Delete this clone</strong> and review the confirmation.</p>
+    </section>
+    <section id="compare">
+      <h2>Compare and review errors</h2>
+      <ol>
+        <li>Open <strong>Compare</strong>, choose a page and device width, then select <strong>Compare</strong>. Cloner needs a browser on the server and access to the original page.</li>
+        <li>Use <strong>Side by side</strong> for a broad view, <strong>Swipe</strong> to slide between images or <strong>Differences</strong> to locate changed pixels. Moving banners can increase the difference percentage.</li>
+        <li>Open <strong>Report</strong> for failed files, skipped pages and links that still point online. Check these before sharing an offline copy.</li>
+      </ol>
+      <figure><a href="/manual/compare.png"><img src="/manual/compare.png" alt="Original and cloned pages compared side by side"></a>
+      <figcaption>3. Repeat the comparison at mobile width to catch spacing issues.</figcaption></figure>
+    </section>
+    <section id="cms">
+      <h2>Build and edit a CMS</h2>
+      <p>Payload CMS lets you edit the copied content. Select a site in <strong>Library</strong> and open <strong>CMS</strong>. The available actions depend on your server.</p>
+      <ol>
+        <li>Choose <strong>Generate CMS project</strong>. When the build finishes, choose <strong>Download CMS ZIP</strong> and extract it.</li>
+        <li>With Node.js 22 or newer and a reachable PostgreSQL server, open a terminal in the extracted folder. Run <code>node setup.mjs</code> and follow the database prompts.</li>
+        <li>Open the running site’s <code>/admin</code> address. Create the first administrator if prompted, or sign in.</li>
+        <li>Open <strong>Pages</strong>, choose a page and edit a section’s text, image or link. Save and reload the site to verify the change. Check multiple pages after editing a shared header or footer.</li>
+      </ol>
+      <p>If you see <strong>Build &amp; Launch CMS</strong>, open <strong>Database &amp; build settings</strong>, provide the PostgreSQL connection details and start the build. Follow <strong>Logs → CMS build output</strong> for progress.</p>
+      <p><strong>Back up edits separately.</strong> The CMS ZIP contains the cloned content. Later edits live in your running CMS database.</p>
+    </section>
+    <section id="help">
+      <h2>Troubleshooting</h2>
+      <p><strong>Clone taking too long?</strong> Check <strong>Logs → Clone activity → Errors</strong>. Reloading the portal reconnects to a running job. Choose <strong>Stop clone</strong> to end it early and review what was saved.</p>
+      <p><strong>Missing images or pages?</strong> Check <strong>Report</strong> for failed requests and the page limit. Try a small clone in Exact mode before repeating a large job.</p>
+      <p><strong>Compare unavailable?</strong> Ask the server administrator to check Playwright and the installed browser. Use Preview to inspect the saved page meanwhile.</p>
+      <p><strong>CMS setup failed?</strong> Check <code>node -v</code>, the PostgreSQL address and database permissions. Correct the first error in the terminal and rerun <code>node setup.mjs</code>.</p>
+    </section>
+  </article>
+</main>
+<script>
+function applyTheme(theme) {
+  const dark = theme === 'dark';
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  document.querySelector('meta[name=color-scheme]').content = dark ? 'dark' : 'light';
+  const label = dark ? 'Switch to the light theme' : 'Switch to the dark theme';
+  document.getElementById('theme').setAttribute('aria-pressed', dark);
+  document.getElementById('theme').setAttribute('aria-label', label);
+  document.getElementById('theme').title = label;
+}
+document.getElementById('theme').onclick = () => {
+  const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+  applyTheme(next);
+  try { localStorage.setItem('cloner-theme', next); } catch (e) { /* storage blocked: the choice just lasts for this visit */ }
+};
+applyTheme(document.documentElement.dataset.theme);
+
+  const search = document.querySelector('#search');
+  const nav = document.querySelector('aside nav');
+  const topics = Array.from(document.querySelectorAll('section'), section => {
+    const link = document.createElement('a');
+    link.href = '#' + section.id;
+    link.textContent = section.querySelector('h2').textContent;
+    link.dataset.number = String(nav.childElementCount + 1).padStart(2, '0');
+    nav.append(link);
+    return {section, link, text: section.textContent.toLowerCase()};
+  });
+  function highlightTopic() {
+    const visible = topics.filter(t => !t.section.hidden);
+    const atEnd = scrollY > 0 && scrollY + innerHeight >= document.documentElement.scrollHeight - 2;
+    const current = atEnd ? visible.at(-1) : visible.filter(t => t.section.getBoundingClientRect().top <= 90).pop() || visible[0];
+    for (const topic of topics) {
+      if (topic === current) topic.link.setAttribute('aria-current', 'location');
+      else topic.link.removeAttribute('aria-current');
+    }
+  }
+  window.addEventListener('scroll', highlightTopic, {passive:true});
+  function filterTopics() {
+    const query = search.value.trim().toLowerCase();
+    for (const {section, link, text} of topics) {
+      section.hidden = link.hidden = !text.includes(query);
+    }
+    document.querySelector('#empty').hidden = topics.some(t => !t.section.hidden);
+  }
+  search.addEventListener('input', () => { filterTopics(); window.scrollTo(0, 0); highlightTopic(); });
+  window.addEventListener('pageshow', () => { filterTopics(); highlightTopic(); });
+</script>
+</body>
+</html>
