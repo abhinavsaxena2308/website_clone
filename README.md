@@ -163,6 +163,7 @@ still saved), a browser that crashes (restarted once), and a clone that runs pas
 | `CLONER_JOB_TIMEOUT_MIN` | `120` | Stop a clone that runs longer than this (`0` = no limit). The pages saved so far are kept. |
 | `CLONER_MAX_ASSET_MB` / `CLONER_MAX_SITE_MB` | `150` / `2048` | Largest single file, and the most one clone may save. Anything over stays on the live site. |
 | `CLONER_COOKIE_SECURE` | unset | Set to `1` to add `Secure` to the cookie (also added when `X-Forwarded-Proto: https`). |
+| `CLONER_BLOCK_PRIVATE_NETWORKS` | `0` | Set to `1` to block loopback, private, link-local and reserved target addresses (SSRF protection). |
 
 Cleanup runs every 10 minutes and never touches a site that is being cloned, built or served by a dev server.
 

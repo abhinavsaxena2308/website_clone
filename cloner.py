@@ -13,6 +13,7 @@ import hashlib
 import html as htmlmod
 import http.client
 import io
+import ipaddress
 import json
 import logging
 import mimetypes
@@ -97,7 +98,7 @@ DEFAULT_PORTS = {"http": 80, "https": 443}
 HTTP_URL = re.compile(r"https?://", re.I)
 ASSET_TIMEOUT, ASSET_RETRIES = 10, 2     # assets fail fast; a whole page may take longer
 REPORT_CAP = 500                          # entries per list in report.json
-TOOL_FILES = ("meta.json", "report.json", "thumb.jpg")  # bookkeeping files inside a site folder: never served or zipped
+TOOL_FILES = ("meta.json", "report.json", "manifest.json", "crawl_state.json", "thumb.jpg")
 TOOL_DIRS = ("payload", "_compare")        # folders inside a site folder that are not part of the copy
 RENDER_MODES = ("auto", "always", "never")
 CACHE_LIMIT = 64 << 20                 # bytes of browser downloads kept in memory
@@ -168,6 +169,27 @@ def encode_url(url):
         netloc = userinfo + at + host + port
     return urlunsplit((s.scheme, netloc, _encode_part(s.path, _PATH_SAFE),
                        _encode_part(s.query, _QUERY_SAFE), _encode_part(s.fragment, _QUERY_SAFE)))
+
+
+def _private_network_guard(url):
+    """Optional SSRF guard: block loopback/link-local/private addresses when enabled."""
+    if os.environ.get("CLONER_BLOCK_PRIVATE_NETWORKS", "").strip().lower() not in ("1", "true", "yes", "on"):
+        return
+    try:
+        host = urlparse(url).hostname
+        if not host:
+            raise ValueError("URL has no host")
+        addresses = {info[4][0] for info in socket.getaddrinfo(host, None)}
+        if not addresses:
+            raise ValueError("host could not be resolved")
+        for address in addresses:
+            ip = ipaddress.ip_address(address.split("%", 1)[0])
+            if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast:
+                raise ValueError(f"private or non-public address blocked: {address}")
+    except ValueError:
+        raise
+    except (socket.gaierror, OSError) as e:
+        raise ValueError(f"host could not be resolved safely: {e}") from e
 
 
 def cache_key(url):
@@ -520,6 +542,7 @@ def fetch(url, referer=None, retries=3, timeout=25, retry_timeouts=True, setting
     """GET with retries. 4xx errors (except 429) fail immediately, others retry with backoff.
     With retry_timeouts=False a timeout fails at once too: the server is not answering, so waiting again is waste."""
     url = encode_url(url)
+    _private_network_guard(url)
     headers = {"Accept": "*/*"}
     if referer:
         headers["Referer"] = encode_url(referer)
@@ -782,6 +805,44 @@ DISMISS_RUNTIME = r"""<script id="cm-dismiss-run">
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
   else start();
+})();
+</script>"""
+
+
+INTERACTION_RUNTIME = r"""<script id="cm-interaction-run">
+(() => {
+  const expanded = (trigger, open) => {
+    trigger.setAttribute('aria-expanded', open ? 'true' : 'false');
+  };
+  const bind = () => {
+    document.querySelectorAll('[aria-controls], [aria-haspopup="menu"], [aria-haspopup="true"], [data-toggle], [data-bs-toggle]').forEach((trigger) => {
+      if (trigger.getAttribute('data-cm-interaction-bound') === '1') return;
+      trigger.setAttribute('data-cm-interaction-bound', '1');
+      trigger.addEventListener('click', (event) => {
+        const controls = trigger.getAttribute('aria-controls');
+        let panel = controls ? document.getElementById(controls) : null;
+        if (!panel) {
+          panel = trigger.nextElementSibling;
+          if (panel && !/(menu|dropdown|collapse|popover|accordion|panel)/i.test(
+            ((panel.className && (typeof panel.className === 'string' ? panel.className : panel.className.baseVal)) || '') +
+            ' ' + (panel.getAttribute('role') || '')
+          )) panel = null;
+        }
+        if (!panel) return;
+        const open = panel.hidden || getComputedStyle(panel).display === 'none';
+        panel.hidden = !open;
+        panel.style.removeProperty('display');
+        if (!open) panel.style.setProperty('display', 'none', 'important');
+        expanded(trigger, open);
+        event.stopPropagation();
+      });
+    });
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bind);
+  else bind();
+  if (window.MutationObserver) {
+    new MutationObserver(bind).observe(document.documentElement, { childList: true, subtree: true });
+  }
 })();
 </script>"""
 
@@ -1279,6 +1340,11 @@ class Cloner:
         """Skip analytics, ads, chat widgets and video, and add login headers for the site's own requests only."""
         try:
             req = route.request
+            try:
+                _private_network_guard(req.url)
+            except ValueError as e:
+                self.log.append(f"network blocked: {req.url} ({e})")
+                return route.abort()
             if req.resource_type == "media" or BLOCKED_HOSTS.search(urlparse(req.url).hostname or ""):
                 return route.abort()
             if self.http.headers and host_key(req.url) == self.http.site_key:
@@ -1359,6 +1425,44 @@ class Cloner:
         self._settle(min(self.settle_ms, 8000), url, min_ms=1200)   # scrolling may have revealed more content
         if self.carousels:
             carousel.restore(self.page)                # the page's own autoplay may have moved a slider meanwhile
+        try:
+            discovered = self.page.evaluate("""() => {
+              const out = new Set();
+              const origin = location.origin;
+              for (const a of document.querySelectorAll('a[href]')) {
+                try {
+                  const u = new URL(a.href, location.href);
+                  if (u.origin === origin) out.add(u.href);
+                } catch (e) {}
+              }
+              for (const frame of document.querySelectorAll('iframe[src]')) {
+                try {
+                  const u = new URL(frame.src, location.href);
+                  if (u.origin === origin) out.add(u.href);
+                } catch (e) {}
+              }
+              const walk = (root) => {
+                for (const a of root.querySelectorAll ? root.querySelectorAll('a[href]') : []) {
+                  try {
+                    const u = new URL(a.href, location.href);
+                    if (u.origin === origin) out.add(u.href);
+                  } catch (e) {}
+                }
+                for (const el of root.querySelectorAll ? root.querySelectorAll('*') : []) {
+                  if (el.shadowRoot) walk(el.shadowRoot);
+                }
+              };
+              walk(document);
+              if (location.hash && location.hash.length > 1) {
+                try { out.add(new URL(location.hash.slice(1), location.href).href); } catch (e) {}
+              }
+              return [...out].slice(0, 500);
+            }""")
+            if discovered:
+                with self._lock:
+                    self.report_counts["spa_routes"] = len(discovered)
+        except Exception:
+            discovered = []
         # keep every file the real browser downloaded (exact URLs, with cookies) for reuse
         for r in list(responses):
             try:
@@ -1368,6 +1472,15 @@ class Cloner:
                 pass
         responses.clear()
         html, final = self.page.content(), self.page.url
+        if discovered:
+            route_links = "".join(
+                f'<a href="{htmlmod.escape(u, quote=True)}" hidden data-cm-spa-route></a>'
+                for u in discovered
+            )
+            if "</body>" in html:
+                html = html.replace("</body>", route_links + "</body>", 1)
+            else:
+                html += route_links
         if normalize_url(url) == self.start:
             self._save_thumb()   # after content() was read, so it can never change what is saved
         return html, final
@@ -1471,6 +1584,36 @@ class Cloner:
             "page_urls": page_urls,
         })
 
+    def _write_manifest(self, status):
+        page_files = []
+        for name, url in sorted(self.page_urls.items()):
+            page_files.append({"file": name, "source": url})
+        manifest = {
+            "schema": 1,
+            "source": self.start,
+            "status": status,
+            "cloned_at": self.cloned_at,
+            "options": self._options(),
+            "counts": {
+                "pages": self.done_pages,
+                "assets": len(self.written_assets),
+                "failed_assets": self.failed,
+                "failed_pages": self.page_failed,
+            },
+            "pages": page_files,
+            "assets": sorted("assets/" + name for name in self.written_assets),
+            "scripts": {
+                "preserved": bool(self.keep_scripts),
+                "animations": bool(self.animations),
+                "carousels": bool(self.carousels),
+            },
+            "cms": {
+                "project_present": os.path.isdir(os.path.join(self.site_dir, "payload")),
+                "spa_routes_discovered": int(self.report_counts.get("spa_routes", 0)),
+            },
+        }
+        write_json(os.path.join(self.site_dir, "manifest.json"), manifest)
+
     def _write_report(self):
         write_json(os.path.join(self.site_dir, "report.json"), {
             "url": self.start, "status": self.status,
@@ -1492,9 +1635,11 @@ class Cloner:
         try:
             result = self._crawl()
             self._write_meta("cancelled" if self.cancelled else "done")
+            self._write_manifest("cancelled" if self.cancelled else "done")
             return result
         except Exception:
             self._write_meta("failed")
+            self._write_manifest("failed")
             raise
         finally:
             if self._pool is not None:
@@ -1592,8 +1737,33 @@ class Cloner:
         return found
 
     def _crawl(self):
-        queue = deque([self.start])
-        seen = {self.start}
+        checkpoint = os.path.join(self.site_dir, "crawl_state.json")
+        restored = None
+        if self.refresh:
+            try:
+                old = read_json(checkpoint)
+                if isinstance(old, dict) and old.get("url") == self.start:
+                    restored = old
+            except Exception:
+                restored = None
+        if restored:
+            queue = deque(normalize_url(u) for u in restored.get("queue", []) if HTTP_URL.match(u))
+            seen = {normalize_url(u) for u in restored.get("seen", []) if HTTP_URL.match(u)}
+            done = int(restored.get("done", 0))
+            if not queue:
+                queue = deque([self.start])
+                seen = {self.start}
+            self.done_pages = done
+            self.log.append(f"resume: continuing crawl from checkpoint ({done} pages saved)")
+        else:
+            queue = deque([self.start])
+            seen = {self.start}
+            done = 0
+            if os.path.isfile(checkpoint):
+                try:
+                    os.remove(checkpoint)
+                except OSError:
+                    pass
         if self.full_site:
             for u in self._sitemap_urls():
                 if u not in seen and len(seen) < MAX_SEEN:
@@ -1669,6 +1839,15 @@ class Cloner:
                             seen.add(link)
                             queue.append(link)
                     self.discovered = len(seen)
+                    try:
+                        write_json(checkpoint, {
+                            "url": self.start,
+                            "done": done,
+                            "queue": list(queue),
+                            "seen": list(seen),
+                        })
+                    except OSError:
+                        pass
                 elif isinstance(exc, Cancelled):
                     pass
                 elif isinstance(exc, DiskFull):
@@ -1703,6 +1882,11 @@ class Cloner:
             self.log.append(f"note: stopped by you after {done} page{'s' if done != 1 else ''}")
         elif self.refresh and done:
             self._prune_stale()
+        if not self.cancelled:
+            try:
+                os.remove(checkpoint)
+            except OSError:
+                pass
         return {"folder": self.site_dir, "pages": done, "assets": len(self.assets) - self.failed - self.missing,
                 "failed": self.failed + self.page_failed}
 
@@ -1847,6 +2031,13 @@ class Cloner:
             out = out.replace("</body>", DISMISS_RUNTIME + "</body>", 1)
             if "</body>" not in out:
                 out += DISMISS_RUNTIME
+        interaction_hint = re.search(
+            r'(?:aria-(?:controls|expanded|haspopup)|data-(?:toggle|bs-toggle)|class=["\'][^"\']*(?:dropdown|menu|accordion|collapse))',
+            html, re.I)
+        if interaction_hint and getattr(self._tls, "collect", None) is None:
+            out = out.replace("</body>", INTERACTION_RUNTIME + "</body>", 1)
+            if "</body>" not in out:
+                out += INTERACTION_RUNTIME
         if self.animations and getattr(self._tls, "collect", None) is None:
             out = reveal.inject(out)   # a no-op unless the browser tagged scroll-reveal elements
         if self.carousels and getattr(self._tls, "collect", None) is None:
@@ -1857,6 +2048,7 @@ class Cloner:
 # ---------------------------------------------------------------- jobs
 JOBS = {}
 JOBS_LOCK = threading.Lock()
+JOB_HISTORY = deque(maxlen=100)
 DEV_SERVERS = {}  # (workspace folder, site) -> (Popen, port)
 
 
@@ -1942,6 +2134,23 @@ def mark_interrupted():
     return n
 
 
+def _record_job_history(job, job_id=None):
+    kind = "cms" if isinstance(job, PayloadJob) else "clone"
+    item = {
+        "id": job_id,
+        "kind": kind,
+        "owner": getattr(job, "owner", ""),
+        "site": getattr(job, "site_name", ""),
+        "status": "cancelled" if getattr(job, "cancelled", False) else ("failed" if getattr(job, "error", None) else "done"),
+        "started_at": utc_now(),
+        "finished_at": utc_now(),
+        "elapsed_seconds": int(time.time() - getattr(job, "created", time.time())),
+        "pages": getattr(job, "done_pages", 0) if kind == "clone" else None,
+        "error": getattr(job, "error", None),
+    }
+    JOB_HISTORY.append(item)
+
+
 def run_job(c):
     try:
         c.run()
@@ -1952,6 +2161,7 @@ def run_job(c):
     c.finished = True
     log.info("clone finished site=%s status=%s pages=%d files=%d errors=%d seconds=%d", c.site_name, c.status,
              c.done_pages, len(c.assets) - c.failed - c.missing, c.failed + c.page_failed, time.time() - c.created)
+    _record_job_history(c)
 
 
 def port_in_use(port):
@@ -2117,6 +2327,7 @@ def run_payload_job(j):
             log.error("cms build failed site=%s: %s", j.site_name, e)
     j.finished = True
     log.info("cms build finished site=%s ok=%s", j.site_name, j.error is None and not j.cancelled)
+    _record_job_history(j)
 
 
 def list_jobs(folder):
@@ -2567,6 +2778,13 @@ class Handler(BaseHTTPRequestHandler):
             return send_json(self, {"sites": list_sites(workspace_root(folder), folder)})
         if path == "/jobs":
             return send_json(self, {"jobs": list_jobs(folder)})
+        if path == "/jobs/history":
+            owner_history = [
+                item for item in JOB_HISTORY
+                if item.get("kind") in ("clone", "cms")
+                and (SHARED or item.get("owner") == folder)
+            ]
+            return send_json(self, {"history": list(owner_history)[-50:]})
         if path == "/config":
             return send_json(self, {"shared": SHARED, "cms_dev": CMS_DEV, "max_clones": MAX_CLONES,
                                     "max_builds": MAX_BUILDS})

@@ -155,6 +155,12 @@ class HtmlRewriting(RewriteTestCase):
         out, _ = self.c.process_html(html, "https://example.com/")
         self.assertNotIn("http-equiv=\"Content-Security-Policy\"", out)
 
+    def test_common_dropdown_markup_gets_interaction_runtime(self):
+        self.fake_assets()
+        html = '<html><body><button aria-haspopup="menu" aria-expanded="false" aria-controls="menu">Open</button><div id="menu" hidden>Item</div></body></html>'
+        out, _ = self.c.process_html(html, "https://example.com/")
+        self.assertIn('id="cm-interaction-run"', out)
+
 
 class CssRewriting(RewriteTestCase):
     def test_urls_become_local_and_fragments_are_skipped(self):
@@ -211,6 +217,29 @@ class Crawl(RewriteTestCase):
         self.c._crawl()
         self.assertEqual(self.c.page_failed, 1)
         self.assertTrue(any(l.startswith("page failed:") for l in self.c.log.lines))
+
+
+class SecurityAndManifest(unittest.TestCase):
+    def test_private_network_guard_is_opt_in(self):
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("CLONER_BLOCK_PRIVATE_NETWORKS", None)
+            cloner._private_network_guard("http://127.0.0.1/")
+        with mock.patch.dict(os.environ, {"CLONER_BLOCK_PRIVATE_NETWORKS": "1"}):
+            with self.assertRaises(ValueError):
+                cloner._private_network_guard("http://127.0.0.1/")
+
+    def test_manifest_contains_pages_assets_and_scripts(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        c = cloner.Cloner("https://example.com", render="never", root=tmp.name)
+        c.done_pages = 1
+        c.page_urls["index.html"] = c.start
+        c.written_assets.add("logo.png")
+        c._write_manifest("done")
+        manifest = cloner.read_json(os.path.join(c.site_dir, "manifest.json"))
+        self.assertEqual(manifest["counts"]["pages"], 1)
+        self.assertEqual(manifest["assets"], ["assets/logo.png"])
+        self.assertTrue(manifest["scripts"]["preserved"])
 
 
 class EncodeUrl(unittest.TestCase):

@@ -476,6 +476,21 @@ class Refresh(CrawlCase):
         c.run()
         self.assertTrue(os.path.exists(os.path.join(first.site_dir, "old.html")))
 
+    def test_refresh_restores_a_crawl_checkpoint(self):
+        first = self.clone({"https://example.com/": "<p>old</p>"})
+        checkpoint = os.path.join(first.site_dir, "crawl_state.json")
+        cloner.write_json(checkpoint, {
+            "url": "https://example.com/",
+            "done": 1,
+            "queue": ["https://example.com/resume-me"],
+            "seen": ["https://example.com/", "https://example.com/resume-me"],
+        })
+        c = self.make(page_workers=1, refresh=True)
+        c.get_page = lambda url: ("<p>resumed</p>", url)
+        c.run()
+        self.assertTrue(any("resume: continuing crawl" in line for line in c.log.lines))
+        self.assertFalse(os.path.exists(checkpoint))
+
     def test_a_refresh_that_fails_keeps_the_previous_copy(self):
         first = self.clone({"https://example.com/": '<a href="/old">o</a>', "https://example.com/old": "<p>old</p>"})
         c = self.make(page_workers=1, refresh=True)

@@ -448,6 +448,7 @@
             <button type="button" data-m="side" aria-pressed="true">Side by side</button>
             <button type="button" data-m="swipe" aria-pressed="false">Swipe</button>
             <button type="button" data-m="diff" aria-pressed="false">Differences</button>
+            <button type="button" data-m="heatmap" aria-pressed="false">Heatmap</button>
           </div>
           <div id="cmpView"></div>
         </div>
@@ -1489,7 +1490,23 @@ function computeDiff(a, b) {
   }
   const canvas = document.createElement('canvas'); canvas.width = w; canvas.height = h;
   canvas.getContext('2d').putImageData(out, 0, 0);
-  return { pct: 100 * diff / (w * h), canvas };
+  const heat = document.createElement('canvas'); heat.width = w; heat.height = h;
+  const hx = heat.getContext('2d', { willReadFrequently: true });
+  hx.fillStyle = '#10131a'; hx.fillRect(0, 0, w, h);
+  hx.drawImage(a, 0, 0, w, h);
+  const hd = hx.getImageData(0, 0, w, h);
+  for (let i = 0; i < da.length; i += 4) {
+    const d = Math.max(Math.abs(da[i] - db[i]), Math.abs(da[i + 1] - db[i + 1]), Math.abs(da[i + 2] - db[i + 2]));
+    if (d > 32) {
+      const strength = Math.min(1, d / 255);
+      hd.data[i] = 255;
+      hd.data[i + 1] = Math.round(235 * (1 - strength));
+      hd.data[i + 2] = 30;
+      hd.data[i + 3] = 180;
+    }
+  }
+  hx.putImageData(hd, 0, 0);
+  return { pct: 100 * diff / (w * h), canvas, heatmap: heat };
 }
 
 function renderCompare() {
@@ -1511,6 +1528,11 @@ function renderCompare() {
     const s = document.createElement('div'); s.className = 'cmpscroll'; w.append(base, top); s.appendChild(w);
     const hint = document.createElement('p'); hint.className = 'hint'; hint.textContent = 'Left of the slider: the original. Right: the clone.';
     box.append(range, hint, s);
+  } else if (cmp.mode === 'heatmap') {
+    const s = document.createElement('div'); s.className = 'cmpscroll'; s.appendChild(cmp.diff.heatmap);
+    const hint = document.createElement('p'); hint.className = 'hint';
+    hint.textContent = 'Orange-red areas have the largest visual differences.';
+    box.append(hint, s);
   } else {
     const s = document.createElement('div'); s.className = 'cmpscroll'; s.appendChild(cmp.diff.canvas);
     const hint = document.createElement('p'); hint.className = 'hint'; hint.textContent = 'Red marks pixels that differ. The rest is a faded copy of the clone.';

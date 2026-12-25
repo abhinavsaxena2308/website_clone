@@ -290,6 +290,8 @@ class Page(unittest.TestCase):
         self.assertIn('<select id="render"><option value="always">Exact (browser)</option>', page)
         self.assertIn("Copy animations and sliders", page)
         self.assertIn("o.v === 2", page)                                                 # an old saved choice cannot override the new default
+        self.assertIn('data-m="heatmap"', page)
+        self.assertIn("Orange-red areas", page)
 
 
 if __name__ == "__main__":
