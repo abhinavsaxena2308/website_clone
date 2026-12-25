@@ -724,6 +724,68 @@ def strip_scripts(html):
     return apply_edits(html, [(s, e, "") for s, e in spans])
 
 
+DISMISS_RUNTIME = r"""<script id="cm-dismiss-run">
+(() => {
+  const hideDismissed = (trigger) => {
+    const className = typeof trigger.className === 'string'
+      ? trigger.className
+      : (trigger.className && trigger.className.baseVal) || '';
+    const own = (trigger.getAttribute('aria-label') || '') + ' ' +
+      (trigger.textContent || '') + ' ' + className + ' ' +
+      (trigger.getAttribute('title') || '');
+    if (!/(close|dismiss|hide|remove|toast)/i.test(own) &&
+        !trigger.matches('.toast_body_close,.Toastify__close-button,[role="button"][aria-label]')) return false;
+    let toast = trigger.closest('[class*="Toastify__toast"], [class*="toast_body"], [role="alert"]');
+    if (toast) {
+      let toastBox = toast.closest('[class*="Toastify__toast"]') ||
+        (toast.matches('[role="alert"],[class*="toast"]') ? toast : toast.parentElement || toast);
+      toastBox.hidden = true;
+      toastBox.style.setProperty('display', 'none', 'important');
+      return true;
+    }
+    let box = trigger;
+    for (let i = 0; i < 6 && box && box !== document.body; i++, box = box.parentElement) {
+      const label = ((box.getAttribute('role') || '') + ' ' + (box.className || '') + ' ' + (box.id || '')).toLowerCase();
+      const cs = getComputedStyle(box);
+      const rect = box.getBoundingClientRect();
+      const banner = /(^|[\s_-])(alert|banner|notice|toast|modal|dialog|cookie|consent|beta)([\s_-]|$)/i.test(label);
+      const fixedTop = cs.position === 'fixed' && rect.top < 120 && rect.height < 260;
+      if (banner || fixedTop) {
+        box.hidden = true;
+        box.style.setProperty('display', 'none', 'important');
+        return true;
+      }
+    }
+    return false;
+  };
+  const bind = () => {
+    const controls = document.querySelectorAll(
+      '[aria-label*="close" i],[aria-label*="dismiss" i],[title*="close" i],[title*="dismiss" i],' +
+      '[data-dismiss],[data-close],[class*="close" i],[class*="dismiss" i],' +
+      '.toast_body_close,.Toastify__close-button'
+    );
+    controls.forEach((trigger) => {
+      if (trigger.getAttribute('data-cm-dismiss-bound') === '1') return;
+      trigger.setAttribute('data-cm-dismiss-bound', '1');
+      trigger.addEventListener('click', (event) => {
+        if (!hideDismissed(trigger)) return;
+        event.preventDefault();
+        event.stopPropagation();
+      });
+    });
+  };
+  const start = () => {
+    bind();
+    if (!window.MutationObserver) return;
+    const observer = new MutationObserver(() => bind());
+    observer.observe(document.documentElement, { childList: true, subtree: true });
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
+  else start();
+})();
+</script>"""
+
+
 def parse_srcset(value):
     """Split a srcset into (url, descriptor) pairs; URLs may contain commas."""
     out, i, n = [], 0, len(value)
@@ -836,7 +898,7 @@ def _clamp(value, default, lo, hi):
 
 
 class Cloner:
-    def __init__(self, start_url, max_pages=20, render="always", keep_scripts=False, root=None, owner=None, *,
+    def __init__(self, start_url, max_pages=20, render="always", keep_scripts=True, root=None, owner=None, *,
                  page_workers=None, asset_workers=None, delay_ms=None, respect_robots=True,
                  user_agent=None, headers=None, cookie=None, refresh=False, animations=True, carousels=None,
                  full_site=False, by=None):
@@ -1728,6 +1790,13 @@ class Cloner:
     def process_html(self, html, page_url):
         if not self.keep_scripts:
             html = strip_scripts(html)
+        dismiss_hint = re.search(
+            r'(?:aria-[a-z-]*=["\'][^"\']*(?:close|dismiss)[^"\']*["\']'
+            r'|title=["\'][^"\']*(?:close|dismiss)[^"\']*["\']'
+            r'|\b(?:data-dismiss|data-close)\b'
+            r'|(?:class|id)\s*=\s*["\']?[^"\'\s>]*(?:close|dismiss|alert|banner|notice|toast|modal|dialog)[^"\'\s>]*'
+            r'|(?:toast|notification|beta interface|all changes you make))',
+            html, re.I)
         sc = scan_html(html)
         # relative URLs resolve against <base href> if the page has one (the first one wins, like browsers)
         base = page_url
@@ -1740,6 +1809,9 @@ class Cloner:
         for t in sc.tags:
             tag = t["tag"]
             if tag == "base":
+                edits.append((t["start"], t["end"], ""))
+                continue
+            if tag == "meta" and (t["attrs"].get("http-equiv") or "").strip().lower() == "content-security-policy":
                 edits.append((t["start"], t["end"], ""))
                 continue
             rel = (t["attrs"].get("rel") or "").lower()
@@ -1771,6 +1843,10 @@ class Cloner:
             if new != css:
                 edits.append((cs, ce, new))
         out = apply_edits(html, edits)
+        if dismiss_hint and getattr(self._tls, "collect", None) is None:
+            out = out.replace("</body>", DISMISS_RUNTIME + "</body>", 1)
+            if "</body>" not in out:
+                out += DISMISS_RUNTIME
         if self.animations and getattr(self._tls, "collect", None) is None:
             out = reveal.inject(out)   # a no-op unless the browser tagged scroll-reveal elements
         if self.carousels and getattr(self._tls, "collect", None) is None:
@@ -2637,6 +2713,45 @@ class Handler(BaseHTTPRequestHandler):
         fp = os.path.realpath(os.path.join(real_site, rel.lstrip("/\\")))
         if os.path.isdir(fp):
             fp = os.path.join(fp, "index.html")
+        if not os.path.isfile(fp):
+            requested = os.path.basename(rel_norm)
+            asset_dir_real = os.path.realpath(os.path.join(real_site, "assets"))
+            if os.path.isdir(asset_dir_real):
+                for candidate_name in os.listdir(asset_dir_real):
+                    candidate_real = os.path.realpath(os.path.join(asset_dir_real, candidate_name))
+                    if not inside(asset_dir_real, candidate_real):
+                        continue
+                    if candidate_name == requested or candidate_name.split("_", 1)[-1] == requested:
+                        fp = candidate_real
+                        break
+        if not os.path.isfile(fp):
+            ext = os.path.splitext(rel_norm)[1].lower()
+            if ext in (".js", ".mjs", ".css", ".json", ".map", ".wasm"):
+                meta_path = os.path.join(real_site, "meta.json")
+                try:
+                    meta = read_json(meta_path)
+                    source = meta.get("url") if isinstance(meta, dict) else None
+                    source_origin = f"{urlsplit(source).scheme}://{urlsplit(source).netloc}" if source else None
+                except Exception:
+                    source_origin = None
+                if source_origin:
+                    live_url = urljoin(source_origin + "/", rel_norm)
+                    try:
+                        body, ctype, _ = fetch(live_url, retries=1, timeout=10,
+                                               retry_timeouts=False, settings=HttpSettings(
+                                                   ua=clean_user_agent(None) or UA,
+                                                   headers=None, cookie=None, site_key=host_key(live_url)),
+                                               max_bytes=MAX_ASSET_BYTES)
+                        name = f"{hashlib.md5(live_url.encode()).hexdigest()[:8]}_{os.path.basename(urlparse(live_url).path)}"
+                        asset_dir = os.path.join(real_site, "assets")
+                        os.makedirs(asset_dir, exist_ok=True)
+                        save_fp = os.path.realpath(os.path.join(asset_dir, name))
+                        if inside(asset_dir, save_fp):
+                            with open(save_fp, "wb") as out:
+                                out.write(body)
+                            fp = save_fp
+                    except Exception:
+                        pass
         if not inside(real_site, fp) or not os.path.isfile(fp):
             return send_json(self, {"error": "not found"}, 404)
         with open(fp, "rb") as f:
@@ -2644,9 +2759,17 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", mimetypes.guess_type(fp)[0] or "application/octet-stream")
         self.send_header("Content-Length", str(len(body)))
-        # cloned pages are untrusted: run them in an opaque origin so their scripts cannot call this server's API
-        self.send_header("Content-Security-Policy", "sandbox allow-scripts allow-forms allow-popups allow-modals")
+        # Keep a normal origin so ES modules can load, but never allow cloned scripts to call the server API.
+        self.send_header("Content-Security-Policy",
+                         "default-src 'self' https: data: blob:; "
+                         "script-src 'self' 'unsafe-inline' https: blob: data:; "
+                         "style-src 'self' 'unsafe-inline' https: data:; "
+                         "font-src 'self' https: data:; "
+                         "img-src 'self' https: data: blob:; "
+                         "media-src 'self' https: data: blob:; "
+                         "connect-src https: wss: blob: data:")
         self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Cross-Origin-Resource-Policy", "cross-origin")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.end_headers()
         self.wfile.write(body)
@@ -2748,7 +2871,8 @@ class Handler(BaseHTTPRequestHandler):
         page_workers = parse_int(req.get("page_workers"), None, 1, 6, "Parallel pages")
         delay_ms = parse_int(req.get("delay_ms"), None, 0, 10000, "Delay between pages")
         try:
-            c = Cloner(url, max_pages, render=render, keep_scripts=req.get("keep_scripts") is True,
+            keep_scripts = req.get("keep_scripts") if isinstance(req.get("keep_scripts"), bool) else True
+            c = Cloner(url, max_pages, render=render, keep_scripts=keep_scripts,
                        root=workspace_root(folder), owner=folder, page_workers=page_workers, delay_ms=delay_ms,
                        respect_robots=req.get("respect_robots") is not False, user_agent=req.get("user_agent"),
                        headers=req.get("headers"), cookie=req.get("cookie"), refresh=req.get("refresh") is True,

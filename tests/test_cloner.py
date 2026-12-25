@@ -67,7 +67,7 @@ class RewriteTestCase(unittest.TestCase):
 
 
 def Cloner(url):
-    return cloner.Cloner(url, render=False)
+    return cloner.Cloner(url, render=False, keep_scripts=False)
 
 
 class HtmlRewriting(RewriteTestCase):
@@ -98,7 +98,8 @@ class HtmlRewriting(RewriteTestCase):
     def test_scripts_removed_unless_kept(self):
         self.fake_assets()
         out, _ = self.c.process_html('<script src="/a.js"></script><p>x</p>', "https://example.com/")
-        self.assertNotIn("<script", out)
+        self.assertNotIn("a.js", out)
+        self.assertNotIn('id="cm-dismiss-run"', out)
         self.c.keep_scripts = True
         out, _ = self.c.process_html('<script src="/a.js"></script><p>x</p>', "https://example.com/")
         self.assertIn('src="assets/a.js"', out)
@@ -115,6 +116,44 @@ class HtmlRewriting(RewriteTestCase):
         out, _ = self.c.process_html(html, "https://example.com/")
         self.assertIn('href="assets/main.css"', out)
         self.assertIn('integrity=""', out)
+
+    def test_scripts_off_get_a_dismiss_banner_fallback(self):
+        self.fake_assets()
+        html = '<html><body><div role="alert">Beta notice <button aria-label="Close notice">X</button></div></body></html>'
+        out, _ = self.c.process_html(html, "https://example.com/")
+        self.assertIn('id="cm-dismiss-run"', out)
+        self.assertIn("hideDismissed", out)
+
+    def test_keep_scripts_does_not_add_the_dismiss_fallback(self):
+        self.fake_assets()
+        self.c.keep_scripts = True
+        html = '<html><body><button aria-label="Close">X</button><script>window.openNotice = true;</script></body></html>'
+        out, _ = self.c.process_html(html, "https://example.com/")
+        self.assertIn("<script>", out)
+        self.assertIn('id="cm-dismiss-run"', out)
+
+    def test_dismiss_runtime_handles_svg_toast_close_and_mutations(self):
+        self.fake_assets()
+        html = ('<html><body><div role="alert" class="Toastify__toast Toastify__toast--warning">'
+                '<svg class="toast_body_close toast_body_close_warning"><path d="x"/></svg>'
+                '</div></body></html>')
+        out, _ = self.c.process_html(html, "https://example.com/")
+        self.assertIn('id="cm-dismiss-run"', out)
+        self.assertIn(".toast_body_close", out)
+        self.assertIn("MutationObserver", out)
+
+    def test_unquoted_toast_close_and_beta_text_get_dismiss_runtime(self):
+        self.fake_assets()
+        html = '<html><body><div class=toast>This is a beta interface.</div><svg class=toast_body_close></svg></body></html>'
+        out, _ = self.c.process_html(html, "https://example.com/")
+        self.assertIn('id="cm-dismiss-run"', out)
+
+    def test_original_meta_csp_is_removed_from_clone(self):
+        self.fake_assets()
+        html = ('<html><head><meta http-equiv="Content-Security-Policy" '
+                'content="default-src self; script-src self data:"></head><body><p>x</p></body></html>')
+        out, _ = self.c.process_html(html, "https://example.com/")
+        self.assertNotIn("http-equiv=\"Content-Security-Policy\"", out)
 
 
 class CssRewriting(RewriteTestCase):

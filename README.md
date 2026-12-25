@@ -75,8 +75,8 @@ Open http://localhost:8000. Set `CLONER_PORT` to use another port.
      it), kept in memory while the clone runs, and never written to disk, the log or the report. Paste them again
      when you refresh.
    - If you reload the page while a job runs, Cloner reconnects to it.
-   - Page scripts are removed by default so the saved HTML does not redraw itself offline. Turn on
-     **Keep page scripts** if menus or tabs need them.
+   - **Keep page scripts** is on by default so banners, menus and tabs keep their click behaviour. The option can be
+     turned off for a more static copy; in that mode Cloner adds a built-in fallback for common close/dismiss buttons.
    - Links to pages that were not saved (past the page limit, or failed) keep their online address.
    - **Refresh** (on a selected site) copies it again with the same address and settings. Pages and files that no
      longer exist on the site are removed afterwards, and the CMS project is kept. A stopped or failed refresh

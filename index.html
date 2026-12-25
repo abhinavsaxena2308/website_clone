@@ -544,8 +544,8 @@
         <details class="adv2" id="advanced">
           <summary>More settings</summary>
           <div class="advbody">
-            <label class="toggle" title="Keep the page's own scripts so menus and tabs keep working offline. Some sites may redraw or break."><input type="checkbox" id="keep"><span>Keep the page's own scripts</span></label>
-            <p class="hint">Menus and tabs keep working offline, but some sites redraw or break, and animations and sliders are no longer copied (the page runs its own).</p>
+            <label class="toggle" title="Keep the page's own scripts so banners, menus and tabs keep working offline. Some sites may redraw or break."><input type="checkbox" id="keep" checked><span>Keep the page's own scripts</span></label>
+            <p class="hint">Banners, menus and tabs keep working offline; some scripts may require live login or APIs. With scripts off, common close buttons get a built-in fallback.</p>
             <h3>Politeness</h3>
             <div class="optrow">
               <div class="field"><label for="oWorkers">Pages at once</label><input id="oWorkers" type="number" min="1" max="6" step="1" value="3"></div>
@@ -1367,7 +1367,7 @@ $('refresh').onclick = () => {
   setScope(o.full_site ? 'full' : o.max_pages === 1 ? 'one' : 'n');
   if (o.max_pages && !o.full_site) $('max').value = o.max_pages;
   // an old copy made in Auto mode may have missed content a script fills in later: refresh it in Exact mode
-  setRender(o.render === 'never' ? 'never' : 'always'); $('keep').checked = !!o.keep_scripts;
+  setRender(o.render === 'never' ? 'never' : 'always'); $('keep').checked = true;
   if (o.page_workers) $('oWorkers').value = o.page_workers;
   if (Number.isInteger(o.delay_ms)) $('oDelay').value = o.delay_ms;
   $('oRobots').checked = o.respect_robots !== false; $('oAnim').checked = o.animations !== false; $('oUa').value = o.user_agent || '';

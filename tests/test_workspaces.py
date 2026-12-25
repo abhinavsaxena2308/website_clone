@@ -128,12 +128,31 @@ class Isolation(ServerCase):
                                            "payload/.env": "SECRET=1", "payload/package.json": "{}"})
         s, r, body = b.request("GET", f"/view/{a.folder}/a.com/")     # a preview link works for whoever holds it
         self.assertEqual((s, body), (200, b"<p>hi</p>"))
-        self.assertIn("sandbox", r.getheader("Content-Security-Policy"))
+        self.assertIn("script-src", r.getheader("Content-Security-Policy"))
+        self.assertIn("connect-src", r.getheader("Content-Security-Policy"))
+        self.assertNotIn("sandbox", r.getheader("Content-Security-Policy"))
+        self.assertNotIn("allow-top-navigation-by-user-action", r.getheader("Content-Security-Policy"))
         self.assertEqual(b.request("GET", f"/view/{a.folder}/a.com/assets/x.css")[0], 200)
         self.assertEqual(b.request("GET", f"/view/{b.folder}/a.com/")[0], 404)            # not in B's workspace
         self.assertEqual(b.request("GET", f"/view/{a.folder}/a.com/payload/.env")[0], 404)
         self.assertEqual(b.request("GET", "/view/a.com/")[0], 404)                         # old URL shape is gone
         self.assertEqual(b.request("GET", f"/view/{a.folder}/a.com")[0], 301)              # slash is added
+
+    def test_view_resolves_hashed_asset_suffix_aliases(self):
+        a, _ = self.client(), self.client()
+        self.make_site(a.folder, "a.com", {
+            "index.html": "<p>hi</p>",
+            "assets/cf207e8d_91734.9bbf6125639bd4364e9f.js": "window.ready=true",
+            "assets/ab12cd34_36273.bdeb179e4357f943b043.js": "window.chunk=true",
+        })
+        s, r, body = a.request("GET",
+            "/view/" + a.folder + "/a.com/assets/91734.9bbf6125639bd4364e9f.js")
+        self.assertEqual(s, 200)
+        self.assertIn(b"window.ready=true", body)
+        s, r, body = a.request("GET",
+            "/view/" + a.folder + "/a.com/36273.bdeb179e4357f943b043.js")
+        self.assertEqual(s, 200)
+        self.assertIn(b"window.chunk=true", body)
 
     def test_path_traversal_is_rejected(self):
         a = self.client()
