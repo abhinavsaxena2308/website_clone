@@ -109,6 +109,13 @@ class HtmlRewriting(RewriteTestCase):
         self.assertNotIn("<base", out)
         self.assertIn("assets/p.png", out)
 
+    def test_rewritten_stylesheet_drops_stale_integrity_hash(self):
+        self.fake_assets()
+        html = '<link rel="stylesheet" href="/main.css" integrity="sha512-original" crossorigin="anonymous">'
+        out, _ = self.c.process_html(html, "https://example.com/")
+        self.assertIn('href="assets/main.css"', out)
+        self.assertIn('integrity=""', out)
+
 
 class CssRewriting(RewriteTestCase):
     def test_urls_become_local_and_fragments_are_skipped(self):

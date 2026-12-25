@@ -1743,8 +1743,13 @@ class Cloner:
                 edits.append((t["start"], t["end"], ""))
                 continue
             rel = (t["attrs"].get("rel") or "").lower()
+            rewritten_asset = False
+            integrity_span = None
             for name, val, vs, ve in t["spans"]:
                 if val is None:
+                    continue
+                if name == "integrity":
+                    integrity_span = (vs, ve)
                     continue
                 if name == "style":
                     new = self.rewrite_css(val, base, 1, in_assets=False, alt_base=alt)
@@ -1756,6 +1761,10 @@ class Cloner:
                     continue
                 if new is not None and new != val:
                     edits.append((vs, ve, '"' + htmlmod.escape(new, quote=True) + '"'))
+                    rewritten_asset = True
+            if rewritten_asset and integrity_span is not None:
+                integrity_start, integrity_end = integrity_span
+                edits.append((integrity_start, integrity_end, '""'))
         for cs, ce in sc.style_spans:
             css = html[cs:ce]
             new = self.rewrite_css(css, base, 1, False, alt_base=alt)
